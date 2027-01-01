@@ -10,6 +10,23 @@ struct CXFinish {
 // Longitudinal UV pitch differs by an order of magnitude across the archives.
 // Keep the subdivisions integral so the moulding closes at repeat boundaries.
 CXFinish cx_finish(uint c) {
+  // Story archives have their own UV pitches, even at returning venues.
+  if (c == 37u || c == 43u) // Training oval and Grand Prix
+    return CXFinish(vec2(2, 5), vec3(0.52, 0.81, 1.0), 0.54);
+  if (c == 38u) // Red Canyon
+    return CXFinish(vec2(3, 5), vec3(1.0, 0.78, 0.55), 0.13);
+  if (c == 39u) // Casino Palace, very wide panes
+    return CXFinish(vec2(12, 5), vec3(1.0, 0.73, 0.24), 0.45);
+  if (c == 40u) // Downtown expressway
+    return CXFinish(vec2(4, 6), vec3(1.0, 0.83, 0.57), 0.43);
+  if (c == 41u) // Escape tube
+    return CXFinish(vec2(3, 16), vec3(0.48, 0.77, 1.0), 0.57);
+  if (c == 42u) // Rain on blacktop
+    return CXFinish(vec2(3, 4), vec3(0.72, 0.84, 1.0), 0.80);
+  if (c == 44u) // Fire Field
+    return CXFinish(vec2(2, 2), vec3(1.0, 0.39, 0.11), 0.55);
+  if (c == 45u) // Translucent ribbon
+    return CXFinish(vec2(1), vec3(0.64, 1.0, 0.92), 0.49);
   if (c == 16u || c == 29u) // Casino Palace, lacquer and brass
     return CXFinish(vec2(2, c == 16u ? 2 : 3), vec3(1.0, 0.72, 0.37), 0.39);
   if (c == 25u || c == 26u) // Sand Ocean, matte ceramic with violet edging
@@ -63,9 +80,19 @@ vec2 cx_circuit_cut(float d, float width, float footprint) {
 
 vec3 cx_circuit_deck(vec3 base, vec2 uv, uint kind, uint c, CXFinish f) {
   bool charge = kind == 25u;
-  bool phantom = c == 28u;
-  bool casino = c == 16u || c == 29u;
+  bool phantom = c == 28u || c == 45u;
+  bool casino = c == 16u || c == 29u || c == 39u;
+  bool street = c == 38u || c == 40u || c == 42u;
+  if ((c == 37u || c == 43u) && kind == 21u) {
+    // Both solid decks use the mirrored 256 x 512 Mute City steel sheet.
+    // Keep the training oval's open grate separate so its holes stay open.
+    vec2 size = vec2(256, 512);
+    vec2 texel = vec2(1.0 - abs(mod(uv.x, 2.0) - 1.0), fract(uv.y)) * size;
+    return cx_road_deck(255.0 * base, uv, texel, max(fwidth(uv) * size, vec2(0.01)),
+                        normalize(v_tc[6]), normalize(v_tc[5])) / 255.0;
+  }
   vec2 p = uv * f.repeatUV;
+  if (c == 41u && kind == 22u) p.y = uv.y * 8.0;
   if (charge) p = uv * vec2(4, 3);
   // Phantom Road has two independently scrolling textures. Cut the prism
   // facets in model space so the animation stays behind the stationary glass.
@@ -97,6 +124,20 @@ vec3 cx_circuit_deck(vec3 base, vec2 uv, uint kind, uint c, CXFinish f) {
       f.rim = mix(base, vec3(1.0, 0.66, 0.86), 0.6);
       gloss = 0.24;
     }
+  } else if (street) {
+    // Embedded aggregate and a discontinuous film of water. Work entirely
+    // in the original asphalt UVs so streaks stay put under moving lights.
+    float grit = cx_road_grain(p.yx * vec2(192, 2560), fw.yx * vec2(192, 2560));
+    float film = smoothstep(-0.54, 0.64, grain + 0.32 * grit);
+    grain = 0.48 * grain + 0.76 * grit;
+    gloss *= mix(c == 42u ? 0.56 : 0.33, 1.18, film);
+    // The canyon's crushed stone has no man-made joints. On the elevated
+    // highways a pair of steel expansion strips bridges each long span.
+    cut = vec2(0.0);
+    if (c != 38u) {
+      float span = abs(fract(uv.y + 0.5) - 0.5) * f.repeatUV.y;
+      cut = cx_circuit_cut(span - 0.022, 0.010, fw.y);
+    }
   } else if (casino || phantom) {
     // Two interlocking diamond cuts. Both halves of a diamond wrap at
     // integer U and V, including on the banked Casino Palace walls.
@@ -115,8 +156,16 @@ vec3 cx_circuit_deck(vec3 base, vec2 uv, uint kind, uint c, CXFinish f) {
     cut = max(cx_circuit_cut(border.x, 0.014, fw.x), cx_circuit_cut(border.y, 0.008, fw.y));
     cut = max(cut, cx_circuit_cut(bevel, 0.012, fw.x + fw.y));
     cavity = 1.0 - smoothstep(-fw.x - fw.y, fw.x + fw.y, bevel);
-    if (c == 7u || c == 13u || c == 33u || c == 15u || c == 17u || c == 24u) {
-      bool fire = c == 15u || c == 17u;
+    if (c == 41u) {
+      // Circumferential ribs with paired fasteners. Align each band on
+      // both the solid and perforated sections of the escape tunnel.
+      float band = a.y - 0.44;
+      cut = max(cut, cx_circuit_cut(band, 0.009, fw.y));
+      float stud = length(vec2(a.x - 0.40, band - 0.026));
+      cut = max(cut, cx_circuit_cut(stud - 0.013, 0.006, fw.x + fw.y));
+      cavity += 0.36 * smoothstep(-fw.y, fw.y, band);
+    } else if (c == 7u || c == 13u || c == 33u || c == 15u || c == 17u || c == 24u || c == 44u) {
+      bool fire = c == 15u || c == 17u || c == 44u;
       float count = c == 24u ? 3.0 : (fire ? 6.0 : 9.0);
       float slot = fract(q.x * count + 0.5) - 0.5;
       float mask = 1.0 - smoothstep(0.39 - fw.y, 0.39 + fw.y, a.y);
@@ -165,6 +214,7 @@ vec3 cx_circuit_deck(vec3 base, vec2 uv, uint kind, uint c, CXFinish f) {
   // Reserve headroom for the reflected scene, keeping already bright lane
   // guides, boost markings and backlit faces close to their original values.
   float body = charge || phantom || casino ? 0.94 : 0.54 + 0.20 * facing + 0.14 * peak;
+  if (street && !charge) body = c == 38u ? 0.91 : (c == 42u ? 0.62 : 0.80);
   vec3 diffuse = base * mix(body + 0.11 * grain, 1.0, bright);
   float sheen = (charge || phantom || casino) ? 0.0 : 0.041 * (1.0 - facing);
   vec3 chamfer = f.rim * (sheen + (0.22 + 0.21 * peak) * cut.y);

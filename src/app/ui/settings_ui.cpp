@@ -1492,7 +1492,7 @@ void SettingsUi::page_fzero_cx() {
   ImGui::SeparatorText("Courses");
   changed |= ImGui::Checkbox("Enhanced circuits", &app_.twist_road);
   tag("fzero_cx.twist_road");
-  hint("Upgrade the scenery, road surfaces, reflections and lighting on all 26 race circuits.");
+  hint("Upgrade the scenery, road surfaces, reflections and lighting on all 26 race circuits and all 9 Story chapters.");
   if (columns) ImGui::TableNextColumn();
 
   ImGui::SeparatorText("Reactor effects");

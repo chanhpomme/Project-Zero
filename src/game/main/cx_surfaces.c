@@ -2,6 +2,7 @@
  * another. Select the course, model family and first texture layer together.
  * The original GX stages still supply the surface colour and opacity. */
 #include "game.h"
+#include "main/cx_courses.h"
 #include "main/cx_surfaces.h"
 
 typedef struct CircuitSurfaces {
@@ -13,7 +14,7 @@ typedef struct CircuitSurfaces {
 } CircuitSurfaces;
 
 /* First-layer TPL slots in stNN.gma. Zero is unused in these lists.
- * In the two casino archives the additive ROAD surface is the driving
+ * In the casino archives the additive ROAD surface is the driving
  * plane. The open steel structure below it uses separate STEEL models. */
 static const CircuitSurfaces s_circuits[] = {
     /*       deck                 grate            trim                             lights        recharge */
@@ -40,6 +41,17 @@ static const CircuitSurfaces s_circuits[] = {
     [33] = {{52, 101},            {0},             {46, 47, 48, 49},                {0},          14},
     [34] = {{88, 107, 108},       {72},            {89, 90, 118, 130},              {92},         94},
     [35] = {{30, 112, 128, 170},  {110, 117},      {57, 96, 97, 98},                {0},          161},
+    /* Story Mode. Leave canyon dust, mission gates, ice and the steelwork
+     * below the casino glass in their GX passes. */
+    [37] = {{22},                 {23},            {10, 11},                        {0},          6},
+    [38] = {{6, 9},               {0},             {10},                            {0},          0},
+    [39] = {{0},                  {36},            {5},                             {0},          16},
+    [40] = {{0},                  {0},             {3, 5},                          {0},          14},
+    [41] = {{118},                {116},           {14, 64, 66},                    {65},         0},
+    [42] = {{4},                  {15},            {1, 6, 7},                       {11},         0},
+    [43] = {{45},                 {0},             {2, 3},                          {0},          19},
+    [44] = {{11, 48},             {0},             {16, 18},                        {0},          40},
+    [45] = {{0},                  {3},             {0},                             {0},          6},
 };
 
 static BOOL numbered_model(const char* name, const char* prefix) {
@@ -48,8 +60,19 @@ static BOOL numbered_model(const char* name, const char* prefix) {
 }
 
 u8 cx_surface_kind(s32 course, const char* name, u16 slot) {
-    if ((u32)course >= ARRAY_COUNT(s_circuits) || !name || !slot) return 0;
+    if ((u32)course >= ARRAY_COUNT(s_circuits) || !name) return 0;
     const CircuitSurfaces* c = &s_circuits[course];
+
+    /* Real slot-zero surfaces on the convoy highway and the Grand Prix
+     * starting grid. Retain the grid markings through the grate pass.
+     * Chapter 4 also has an unprefixed recovery panel. */
+    if (!slot) {
+        if (course == 40 && numbered_model(name, "C40_ROAD")) return GX_PORT_CIRCUIT_DECK;
+        if (course == 43 && strcmp(name, "C43_ROAD16") == 0) return GX_PORT_CIRCUIT_GRATE;
+        return 0;
+    }
+    if (course == 40 && slot == c->charge && strcmp(name, "RECOVER_PANEL") == 0)
+        return GX_PORT_CIRCUIT_CHARGE;
 
     /* One road section in st27.gma was authored under the next course's name. */
     if (!(course == 27 && strcmp(name, "C28_ROAD09Z") == 0) &&
@@ -63,6 +86,9 @@ u8 cx_surface_kind(s32 course, const char* name, u16 slot) {
                              strncmp(name, "POWER_UP", 8) == 0 || numbered_model(name, "POWERUP")))
         return GX_PORT_CIRCUIT_CHARGE;
     if (road) {
+        /* The mirror camera sits below the Grand Prix deck. Its braces
+         * would otherwise occlude the towers and rails above the road. */
+        if (course == 43 && slot == 5) return GX_PORT_TWIST_UNDERSIDE;
         for (u32 i = 0; i < ARRAY_COUNT(c->deck); i++)
             if (c->deck[i] == slot) return GX_PORT_CIRCUIT_DECK;
         for (u32 i = 0; i < ARRAY_COUNT(c->grate); i++)
@@ -73,6 +99,7 @@ u8 cx_surface_kind(s32 course, const char* name, u16 slot) {
     }
     for (u32 i = 0; i < ARRAY_COUNT(c->trim); i++)
         if (c->trim[i] == slot) return GX_PORT_CIRCUIT_TRIM;
+    if (slot == cx_neon_rail_slot(course)) return GX_PORT_TWIST_BARRIER;
     for (u32 i = 0; i < ARRAY_COUNT(c->rail); i++)
         if (c->rail[i] == slot) return GX_PORT_CIRCUIT_RAIL;
     return 0;

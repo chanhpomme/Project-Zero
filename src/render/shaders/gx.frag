@@ -404,9 +404,13 @@ ivec4 surface_tev() {
   if (base.y == 0x80f67u || base.y == 0x80e67u) a = lerp8(0, t.a, a & 255);
   ivec4 c = ivec4(rgb, clamp(a, 0, 255));
   ivec3 mask = ivec3(0);
-  if (pu.misc.x >= 2u) c = surface_layer(c, pu.stage[1], surface_sample(pu.stage[1], 1u), mask);
-  if (pu.misc.x >= 3u) c = surface_layer(c, pu.stage[2], surface_sample(pu.stage[2], 2u), mask);
-  if (pu.misc.x >= 4u) c = surface_layer(c, pu.stage[3], surface_sample(pu.stage[3], 3u), mask);
+  uint layers = pu.misc.x;
+  bool fade = pu.stage[layers - 1u].x == 0x8fe0fu;
+  if (fade) --layers;
+  if (layers >= 2u) c = surface_layer(c, pu.stage[1], surface_sample(pu.stage[1], 1u), mask);
+  if (layers >= 3u) c = surface_layer(c, pu.stage[2], surface_sample(pu.stage[2], 2u), mask);
+  if (layers >= 4u) c = surface_layer(c, pu.stage[3], surface_sample(pu.stage[3], 3u), mask);
+  if (fade) c = ivec4(surface_mul(c.rgb, pu.konst[2].rgb), lerp8(0, c.a, pu.konst[2].a));
   return min(c, ivec4(255));
 }
 #endif

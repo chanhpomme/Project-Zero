@@ -2641,7 +2641,10 @@ void car_disp_event(void* arg) {
     } else {
         alpha = car_get_alpha(car);
     }
-    if (s_car_story_models != 0 && car->index == 0 && !(car->flags & CAR_FLAG_NO_INPUT)) {
+    /* Chapter 6's roof device would cover the pilot's view. Hide it in
+     * both seat views while cycling into or out of the CX cockpit. */
+    if (s_car_story_models != 0 && car->index == 0 && !(car->flags & CAR_FLAG_NO_INPUT) &&
+        !(car->camera_index == 0 && camera_is_chase_view(0) && camera_get_zoom(0) == 0 && GXPortCockpitEnabled())) {
         /* port: the story models on the machine move with its tag (below; docs/FRAMERATE.md "Tags (0.2.0)") */
         GXPortInterpObjectEx(0x10000u + (u32)car->index, NULL, car->body_mtx, NULL, 0);
         car_story_models_draw(car->body_mtx);

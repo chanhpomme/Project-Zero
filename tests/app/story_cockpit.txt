@@ -1,0 +1,83 @@
+# Chapter 6 places a device on the roof and adds a minimum-speed gauge.
+# Cycle between chase, the stock seat and the CX cockpit during the mission.
+# expect: race: start: Story (kind 5), course 42
+# expect-regex: script: race .*menu: closed.*CX cockpit entered.*CX cockpit exited.*CX cockpit entered.*CX cockpit exited.*script: end
+# expect: race: P1 out of the race
+# expect: race: state SMD_GAME_FAIL_RESULT
+# expect: scene: MD_STORY / SMD_STORY_SEL_SCN (was MD_STORY / SMD_STORY_RACE)
+700 A
+710
+1000 A
+1010
+1040 LEFT
+1050
+1080 A
+1090
+1150 LEFT
+1160
+1190 A
+1200
+1440 A
+1450
+2050 !wide-screen
+2100 START
+2110
+2300 !story-unlock=0-1 !story-unlock=0-2 !story-unlock=0-3 !story-unlock=0-4 !story-unlock=0-5 !story-unlock=0-6
+2400 DOWN
+2410
+2450 RIGHT
+2460
+2500 A
+2510
+2900 RIGHT
+2910
+2940 RIGHT
+2950
+2980 RIGHT
+2990
+3020 RIGHT
+3030
+3060 RIGHT
+3070
+3100 RIGHT
+3110
+3200 A
+3210
+3234 !wait-scene=SMD_MOVIE_MPEG
+3294 START
+3304
+3304 !wait-scene=SMD_STORY_MISSION
+3804 A
+3814
+4504 A
+4514
+5204 A
+5379 !wait-race
+5383 A
+5390 A UP
+5394 A
+5410 !menu=story_cockpit_options.txt
+5425 A UP
+5429 A
+5515 A DOWN
+5519 A
+5545 A DOWN
+5549 A
+5575 A UP
+5579 A
+5605 A UP
+5609 A
+# Keep accelerating into the wall. The bomb ends the run and releases the camera.
+5955 !wait-scene=SMD_GAME_FAIL_RESULT
+6205 DOWN
+6215
+6255 DOWN
+6265
+6305 A
+6315
+6455 LEFT
+6465
+6505 A
+6515
+6539 !wait-scene=SMD_STORY_SEL_SCN
+6600 !end

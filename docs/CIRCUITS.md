@@ -1,13 +1,13 @@
 # Enhanced circuits
 
 **F-ZERO CX → Courses → Enhanced circuits** applies to all 26 races in the
-five cups. Switch it off for the original course graphics. The option takes
+five cups and all nine playable Story chapters. Switch it off for the original course graphics. The option takes
 effect when you return to the race. Existing saves keep their
 `[fzero_cx] twist_road` preference. The default on a fresh save is off.
 
 Machine graphics, cockpit view and recharge effects have separate controls.
 The renderer leaves the disc files, race rules, collision meshes and camera
-paths intact. Story stages with their own archives keep their original art.
+paths intact. Story movies and mission scripts are unchanged.
 
 ## Where to try each finish
 
@@ -26,6 +26,25 @@ paths intact. Story stages with their own archives keep their original art.
 | Phantom Road | Slim-line Slits | Faceted glass, illuminated cube edges and the original scrolling color layers |
 | Outer Space | Meteor Stream | Graphite heat shields, satellite panels, meteor relief and nebula detail |
 
+## Story Mode
+
+The nine missions use separate stage archives, 37 through 45. Each one has
+its own material selection and light placements. Difficulty levels share
+the same scenery. The optional [cockpit view](game/machines.md#f-zero-cx-cockpit)
+works in each playable chapter. Press D-pad Up twice from the normal chase view.
+
+| Chapter | Details to look for |
+|---|---|
+| 1 · Captain Falcon Trains | Emerald simulator towers, polished grating and open panels beneath the capsules |
+| 2 · Goroh | Layered red sandstone, riverbanks, broken clouds and dry, granular pavement beneath the falling rocks |
+| 3 · High Stakes in Mute City | Gold and violet casino lighting, marquee reflections and diamond-cut glass with visible trusses below |
+| 4 · Challenge of the Bloody Chain | Lit office floors along the quay and expansion joints across the highway |
+| 5 · Save Jody! | Ribbed tunnel sleeves, amber wall lights and blue accents around the reactor gates |
+| 6 · Black Shadow's Trap | Rain on blacktop, warm industrial lighting, wet guardrails and cool shadows over Port Town |
+| 7 · The F-ZERO Grand Prix | Mute City skyline and towers, a separate starting grid and steel decking |
+| 8 · Secrets of the Champion Belt | Hot basalt, glowing lava and cooling fins on the Fire Field road |
+| 9 · Enter the Creators | Glowing cube edges and stationary glass facets over shifting colours. Low studs mark the open drops |
+
 ## How it works
 
 The race archive ID, model name and first texture layer identify the material.
@@ -38,7 +57,8 @@ textures, animated layers, visibility masks, fog and opacity still apply.
 `cx_verges.c` fits running lights to the static shoulders and guardrails.
 It reads the stage transforms, merges coincident placements and tests each
 view's active areas before drawing. The housings follow existing supports.
-A bare tube or cylinder may only have fixtures near the start. The race's
+A bare tube or cylinder may only have fixtures near the start. The Story
+archives supply 12,409 distinct lamp positions before culling. The race's
 barriers and driving line do not move.
 
 Vulkan and OpenGL share `cx_circuits.glsl` and `cx_venues.glsl`. Panel
@@ -80,24 +100,63 @@ The renderer scene tests check a moving light, occlusion, a reflection
 across a groove and its raised face, transparent cutouts, changing the
 archive while a texture stays bound and restoring the original surface.
 
+### Story checks
+
+The nine Normal missions were run in both chase and cockpit views at
+21∶9. With identical inputs, 10,237 recorded states per view matched
+across original and enhanced scenery, including the opening demo.
+`app_story_cockpit` switches views twice in Chapter 6, triggers the bomb
+and checks that the camera releases and the chapter selector returns.
+The Vulkan and OpenGL cockpit tests also check the Chapter 5 route
+indicator and the Chapter 6 speed warning.
+
+On an Apple M2 Max, a private Vulkan test build skipped drawing the menus
+and rendered every frame from before the start. With 2× internal scale,
+4× MSAA, FXAA and very high shadows, it measured 600 frames per mission
+per view in virtual time without screenshots. The 99th percentile was
+8.80 ms in cockpit and 13.28 ms in chase. Five of 10,800 frames exceeded
+16.68 ms, with a maximum of 22.10 ms. These are rendering costs for the
+opening sections.
+
+The packaged app also ran the following 600-frame samples in real time
+with VSync at 2520 × 1080 on the same Mac. Each averaged 59.94 fps with
+no intervals over 1.5 retraces during the sample.
+
+| Chapter | Camera | 99th percentile | Longest interval |
+|---|---|---:|---:|
+| 6 · Black Shadow's Trap | Cockpit | 17.02 ms | 17.52 ms |
+| 7 · The F-ZERO Grand Prix | Cockpit | 17.09 ms | 17.41 ms |
+| 9 · Enter the Creators | Chase | 17.76 ms | 18.07 ms |
+
+These intervals exclude startup, loading, movies and the countdown.
+The samples cover Normal difficulty and do not measure complete missions.
+
 ## Timing the Mac app
 
 Run the [circuit benchmark](../tools/render/circuit_benchmark.py) against
 an extracted game folder. This example selects Intersection and Ordeal.
-Omit `--courses` to test all 26 courses in cup order.
+Omit `--courses` to test all 26 courses in cup order. The second command
+tests all nine Story missions. Add chapter numbers after `--story` to
+select specific missions or add `--chase` for the external camera.
 
 ```sh
 python3 tools/render/circuit_benchmark.py \
   build/release/ProjectZero/ProjectZero.app/Contents/MacOS/ProjectZero \
   "$FZGX_DATA" build/circuit-benchmark --courses 10 27 --frames 1200
+python3 tools/render/circuit_benchmark.py \
+  build/release/ProjectZero/ProjectZero.app/Contents/MacOS/ProjectZero \
+  "$FZGX_DATA" build/story-benchmark --story
 ```
 
 Each course gets a fresh test save under the output directory. Choose a new
 output directory for the next run. The script starts the normal executable
 in a hidden 2520 × 1080 window with VSync and the fixed 60 setting. It
 selects the enhanced Blue Falcon cockpit, 21∶9, 2× internal scale, 4× MSAA,
-FXAA and very high shadows. It runs Practice in real time, with audio output
+FXAA and very high shadows. It runs in real time with audio output
 disabled. Allow time for the startup sequence and menus on each course.
+Story runs skip the movie and measure 600 frames by default after the
+camera change. The pilot holds the accelerator through the first gates
+of Chapter 5. Longer runs may reach a wall or a mission failure.
 
 The summary counts intervals longer than 1.5 game retraces, following the
 game's frame pacer. The native cadence is 60,000/1,001 Hz. The presentation

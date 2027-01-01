@@ -32,6 +32,24 @@ void run_cockpit_scene(const char* path) {
   check(g_w == 640 && g_h == 480, "native test viewport");
   if (g_w != 640 || g_h != 480) return;
   const auto dark = g_img;
+  auto same_frame = [](const std::vector<uint8_t>& reference) {
+    if (g_img == reference) return true;
+#if defined(__APPLE__)
+    // macOS OpenGL can round the translucent windscreen either way, even
+    // on the first frame of an unlit scene. Allow sparse one-step RGB
+    // differences on the glass only. Keep the instruments and alpha exact.
+    if (std::strcmp(render::backend_name(), "OpenGL") == 0 && g_img.size() == reference.size()) {
+      size_t changes = 0;
+      for (size_t i = 0; i < reference.size(); ++i) {
+        if (reference[i] == g_img[i]) continue;
+        if (i >= 320 * 640 * 4 || i % 4 == 3 || std::abs(reference[i] - g_img[i]) > 1) return false;
+        if (++changes > reference.size() / 5000) return false;  // 0.02% of the frame
+      }
+      return true;
+    }
+#endif
+    return false;
+  };
   auto gain = [&](int start) {
     int total = 0;
     for (int y = 360; y < 470; y++)
@@ -46,7 +64,10 @@ void run_cockpit_scene(const char* path) {
   draw("course_right", 1);
   check(gain(330) > gain(10) + 33000, "right lamp lights right trim");
   draw("course_dark", 0);
-  check(g_img == dark, "no previous frame light or dashboard feedback");
+  check(same_frame(dark), "no previous frame light or dashboard feedback");
+  draw("course_left_again", -1);
+  draw("course_dark_after_left", 0);
+  check(same_frame(dark), "left lamp leaves no residual light on the next frame");
 
   // The best lap should only affect the third row, including when swapping
   // the first lap placeholder for a time. Exclude the mirrored glass above.
@@ -76,5 +97,32 @@ void run_cockpit_scene(const char* path) {
   const auto outside = g_img;
   d.best_seconds = 12;
   draw("time_attack_best", 0);
-  check(g_img == outside, "Practice row is absent in Time Attack");
+  check(same_frame(outside), "Practice row is absent in Time Attack");
+
+  GXPortCourseSegment tunnel{0, 0, 0, -15502};
+  d.chapter = 5;
+  d.lap = d.laps = 1;
+  d.forward_z = -1;
+  d.segments = &tunnel;
+  d.segment_count = 1;
+  draw("story_tunnel", 0);
+  const auto start = g_img;
+  d.player_z = -8000;
+  draw("story_tunnel_midpoint", 0);
+  check(g_img != start, "pilot moves on a single-segment Story map");
+  d.chapter = 6;
+  d.speed = 775;
+  d.minimum_speed = 700;
+  draw("story_speed_normal", 0);
+  const auto normal = g_img;
+  d.minimum_speed = 800;
+  draw("story_speed_very_hard", 0);
+  check(changed(normal, 414, 440) > 5, "Story speed threshold follows the mission difficulty");
+  int warning = 0;
+  for (int y = 250; y < 320; ++y)
+    for (int x = 225; x < 415; ++x) {
+      size_t p = (y * 640 + x) * 4;
+      warning += g_img[p] > normal[p] + 25;
+    }
+  check(warning > 10, "crossing the Story speed limit lights a red warning beside the speedometer");
 }

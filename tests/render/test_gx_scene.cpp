@@ -307,6 +307,30 @@ void run_reflection_scene() {
   draw(0);
   if (!g_img.empty()) check(red(320, 342) < 45, "transparent road masks reflection");
 
+  // Story's transparent surfaces must mask the mirror even when alpha
+  // testing is disabled. Change just the course on this bound texture.
+  for (int id : {37, 39, 41, 42, 43, 45}) {
+    GXPortSetCircuitMaterial(&deck, GX_PORT_CIRCUIT_GRATE, id);
+    begin_scene(("story_open_" + std::to_string(id)).c_str());
+    draw(0);
+    if (!g_img.empty()) check(red(320, 342) < 45, "no lamp across a Story cutout");
+  }
+  // Isolate the red lamp from each surface's own tint. The regular
+  // test texture has a red ramp of up to 180 on the unlit deck.
+  alignas(32) static uint8_t black[64] = {};
+  for (int i = 0; i < 16; ++i) black[i * 2] = 255;
+  GXInitTexObjData(&deck, black);
+  for (int id = 37; id <= 45; ++id) {
+    const bool glass = id == 39 || id == 45;
+    GXPortSetCircuitMaterial(&deck, glass ? GX_PORT_CIRCUIT_GRATE : GX_PORT_CIRCUIT_DECK, id);
+    begin_scene(("story_lamp_" + std::to_string(id)).c_str());
+    draw(0, false, 0.317f);
+    if (!g_img.empty()) {
+      check(red(320, 342) > red(240, 342) + 4, "Story surface reflects the actual lamp");
+      check(red(320, 290) < 50, "Story lamp stays below the horizon");
+    }
+  }
+
   // Keep the layer bound on map 1 and change only the archive. The upper
   // bit of an AX course number must survive even on a single-stage draw.
   GXInitTexObjData(&deck, g_rgba8);

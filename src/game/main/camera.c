@@ -1397,7 +1397,8 @@ s32 camera_is_chase_view(u8 view) {
 }
 
 static bool camera_cockpit_available(void) {
-    return g_game_mode == MD_GAME && g_game_settings.players == 1 &&
+    bool race = g_game_mode == MD_GAME || (g_game_mode == MD_STORY && g_game_submode == SMD_STORY_RACE);
+    return race && g_game_settings.players == 1 &&
            (g_game_race_state == SMD_GAME_RACE_START || g_game_race_state == SMD_GAME_RACE) &&
            camera_get_mode() == CAMERA_MODE_1P && camera_is_chase_view(0) && s_game_cameras[0].target == 0 &&
            !replay_is_playing() && GXPortCockpitEnabled();

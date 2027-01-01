@@ -2,6 +2,7 @@
  * light strips. Read the original meshes without modifying the course. */
 #include "game.h"
 #include "main/cx_twist_geometry.h"
+#include "main/cx_courses.h"
 #include "main/background.h"
 #include "main/font.h"
 #include "main/stcoli.h"
@@ -232,9 +233,10 @@ void cx_twist_geometry_prepare(s32 course_id) {
     s_rail_count = 0;
     s_tube_count = 0;
     const ColiCourse* course = g_coli_course;
-    if (!course || (course_id != 1 && course_id != 3 && course_id != 36)) return;
-    const char* prefix = course_id == 1 ? "C01_" : course_id == 3 ? "C03_" : "C36_";
-    const u16 rail_slot = course_id == 1 ? 3 : course_id == 3 ? 12 : 5;
+    const u16 rail_slot = cx_neon_rail_slot(course_id);
+    if (!course || !rail_slot) return;
+    const char prefix[] = {'C', '0' + course_id / 10, '0' + course_id % 10, '_'};
+    const BOOL rails_only = !cx_course_mute_city(course_id);
     const u16 sill_slot = course_id == 1 ? 10 : 16;
     /* These static roads use world coordinates. A template can be referenced
      * with several visibility masks, so combine them and build it once. */
@@ -244,6 +246,8 @@ void cx_twist_geometry_prepare(s32 course_id) {
         const char* name = tmpl->lods[0].name;
         if (strncmp(name, prefix, 4) != 0) continue;
         BOOL rail = strncmp(name + 4, "GUARDRAIL", 9) == 0;
+        /* Story sill lamps are fitted separately by cx_verges. */
+        if (rails_only && !rail) continue;
         if (!rail && strncmp(name + 4, "ROAD", 4) != 0) continue;
         GmaModel* model = tmpl->lods[0].model;
         if (!model || !gma_model_is_native(model) || (model->flags & (GMA_MODEL_EFFECTIVE | GMA_MODEL_16BIT))) continue;
@@ -255,7 +259,7 @@ void cx_twist_geometry_prepare(s32 course_id) {
          * actual material slots to identify both surfaces on the new courses. */
         Kerb kerb;
         kerb.count = 0;
-        if (course_id != 1) {
+        if (course_id != 1 && !rails_only) {
             GmaMesh* mesh = gma_model_first_mesh(model);
             for (u32 j = 0; j < model->opaque_mesh_count; j++, mesh = gma_mesh_next(mesh)) {
                 if (mesh->tex_count && mesh->tex_index[0] < model->tex_count &&
@@ -271,7 +275,7 @@ void cx_twist_geometry_prepare(s32 course_id) {
             u16 slot = gma_model_textures(model)[mesh->tex_index[0]].tpl_index;
             if (slot == rail_slot && (course_id != 1 || rail)) {
                 read_strips(mesh, areas, STRIP_RAIL, NULL);
-            } else if (slot == sill_slot && j < model->opaque_mesh_count && (course_id != 1 || !rail)) {
+            } else if (!rails_only && slot == sill_slot && j < model->opaque_mesh_count && (course_id != 1 || !rail)) {
                 read_strips(mesh, areas, STRIP_SILL, course_id == 1 ? NULL : &kerb);
             }
         }

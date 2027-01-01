@@ -10,8 +10,8 @@
 # shader with "discard" defined as nothing (gl_draw.cpp create_programs).
 # sha256                                                          vulkan      opengl
 cf73af66d4910d0f2cec7655900926e36f73c5750cbaf41c8c14c1a296089625  gx.vert     gx.vert
-20dbb6bec985e39a431bd68761f9989b725fe5df6a1af61d1b602d1f5a194d3a  gx.frag     gx.frag
-20dbb6bec985e39a431bd68761f9989b725fe5df6a1af61d1b602d1f5a194d3a  gx.frag     gx_linux.frag (Linux: gx.frag with the TEV inputs chosen without arrays)
+b2d67e171b60a57941e654100ca44d789f25e530e59654363282757e6972be98  gx.frag     gx.frag
+b2d67e171b60a57941e654100ca44d789f25e530e59654363282757e6972be98  gx.frag     gx_linux.frag (Linux: gx.frag with the TEV inputs chosen without arrays)
 8ca325891a67517727a915e506b2a0998acbaa602c8f6c8ed42fdf9a1c9ebae9  copy.vert   copy.vert
 590b2437bcccc82e29d50c3ff175e89fb5590a21dc438820511c9bb45bd1c3a2  copy.frag   copy.frag
 c87fb71f1f46243a8dc93ab1f66a8a53d9bdc0e0fd1061ce49dd896585262c42  clear.frag  gl_draw.cpp:clear_efb (GL clears with glClear)
@@ -26,5 +26,5 @@ a3f40caeed97592c2441c280abda6dedae211b436243593c82f6cde332a8e95c  cx_material.gl
 35cbdf6034600f51e63acca2017126f0f883ba3a61203dd546e5d68b5199fb5f  cx_twist.glsl  (shared by both backends)
 8de4abe64ce0712e31f26c0a24785fd44723e485162bb2a1c71b95e323edad04  cx_sky.glsl  (shared by both backends)
 1d36cef12ce6b729cbb236cccfc9cd086d595ba12cf055ab45cbd6d678369573  cx_lens.glsl  (shared by both backends)
-66aa754829997b651beb9cd51e9f567c26373240bd6f8c5270097e2931fae2ed  cx_circuits.glsl  (shared by both backends)
-8958769c4dd5e3d07ed3c303b642f6765501c02fbeb9ff4945d7879b46c67f68  cx_venues.glsl  (shared by both backends)
+387f7fc5616ae308ee36422bc81f02ff1641b97822b2a7629f784e42bd4b971c  cx_circuits.glsl  (shared by both backends)
+2f4a1875e0e8f8b865b722879d4daa1caec9deeaae9ba00158d2b7006a593e84  cx_venues.glsl  (shared by both backends)

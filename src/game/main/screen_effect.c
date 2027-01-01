@@ -2154,8 +2154,8 @@ void stage_draw_mesh_objects(void) {
         }
         gxutil_load_mtxa();
         if (i == 0 && cx_course_supported(s_stage.course) && GXPortTwistRoadEnabled()) {
-            if (cx_course_mute_city(s_stage.course)) cx_twist_geometry_draw();
-            else cx_verges_draw();
+            if (cx_neon_rail_slot(s_stage.course)) cx_twist_geometry_draw();
+            if (cx_course_other(s_stage.course)) cx_verges_draw();
         }
         for (k = 0; k < mesh->origin_tmpl_count; k++, tmpl++) {
             GmaModel* model = stage_object_select_lod_simple(*tmpl);
@@ -3022,14 +3022,13 @@ static GXPortTwistMaterial stage_course_material(s32 course, const char* name, u
     if (strncmp(name, prefix, 4) != 0) return GX_PORT_TWIST_NONE;
     name += 4;
     if (strncmp(name, "ROAD", 4) == 0 || strncmp(name, "GUARDRAIL", 9) == 0) {
+        if (slot == cx_neon_rail_slot(course)) return GX_PORT_TWIST_BARRIER;
         if (course == 1) {
-            if (slot == 3) return GX_PORT_TWIST_BARRIER;
             if (slot == 9) return GX_PORT_TWIST_RED;
             if (slot == 10) return GX_PORT_TWIST_STEEL;
             if (slot == 11) return GX_PORT_TWIST_UNDERSIDE;
             if (slot == 41) return GX_PORT_TWIST_DECK;
         } else {
-            if (slot == (course == 3 ? 12 : 5)) return GX_PORT_TWIST_BARRIER;
             if (slot == (course == 3 ? 75 : 13)) return GX_PORT_TWIST_DECK;
             if (slot == 15) return GX_PORT_TWIST_RED;
             if (slot == 16) return GX_PORT_TWIST_STEEL;
@@ -3098,8 +3097,8 @@ void stage_load(s32 course) {
     }
     coli_course_link_models(gma_vars);
     cx_venues_prepare(course, s_stage_keep_bg ? NULL : g_bg_gma, s_stage_gma);
-    if (cx_course_mute_city(course)) cx_twist_geometry_prepare(course);
-    else if (cx_course_other(course)) cx_verges_prepare(course);
+    if (cx_neon_rail_slot(course)) cx_twist_geometry_prepare(course);
+    if (cx_course_other(course)) cx_verges_prepare(course);
     s_stage.course = course;
     s_stage_keep_bg = 0;
     stage_restart();

@@ -43,6 +43,15 @@ static const Mount s_mounts[] = {
     [33] = { 48,  0, 1.55f, 1.65f,  1.00f, 0xFFBD55FF},
     [34] = { 90,  0, 1.45f, 2.75f, -0.39f, 0xFFAE20FF},
     [35] = { 97,  0, 1.95f, 2.75f,  1.00f, 0x54FFBEFF},
+    [37] = { 11, 10, 1.30f, 1.70f,  1.00f, 0xFFB63FFF}, /* Training course */
+    [38] = { 10,  0, 2.90f, 3.10f,  1.00f, 0x8EDBFFFF}, /* Canyon shoulder */
+    [39] = {  5,  0, 4.15f, 5.30f, -1.00f, 0xFFD04BFF}, /* Casino Palace */
+    [40] = {  5,  0, 4.00f, 4.30f,  1.00f, 0xFF8A32FF}, /* Convoy highway */
+    [41] = {118,  0, 5.30f, 5.60f,  0.18f, 0xFFA136FF}, /* Reactor tunnel */
+    [42] = {  6,  0, 1.95f, 2.05f, -1.00f, 0xFFAE3DFF}, /* Highway rail cap */
+    [43] = {  3,  2, 0.45f, 1.70f,  1.00f, 0xFFB735FF}, /* Grand Prix */
+    [44] = { 16,  0, 1.45f, 1.60f, -1.0f / 6, 0xFF6026FF}, /* Fire Field */
+    [45] = {  3,  0, 0.00f, 0.00f,  0.00f, 0x74DFFFFF}, /* Open glass edges */
 };
 
 typedef struct Marker {
@@ -82,7 +91,8 @@ typedef struct Edge {
     Vec center, across, normal;
 } Edge;
 
-static BOOL edge(const u8* v, u32 stride, u32 uv, const Mount* mount, Edge* out) {
+static BOOL edge(const u8* v, u32 stride, u32 uv, s32 course, Edge* out) {
+    const Mount* mount = &s_mounts[course];
     Vec a = position(v), b = position(v + stride);
     PSVECSubtract(&b, &a, &out->across);
     f32 width = PSVECMag(&out->across);
@@ -91,8 +101,15 @@ static BOOL edge(const u8* v, u32 stride, u32 uv, const Mount* mount, Edge* out)
     memcpy(t, v + uv, sizeof(t));
     memcpy(u, v + stride + uv, sizeof(u));
     f32 du = fabsf(t[0] - u[0]), dv = fabsf(t[1] - u[1]);
-    if (fabsf(du - fmaxf(0, mount->uv_width)) > 0.08f ||
-        fabsf(dv - fmaxf(0, -mount->uv_width)) > 0.08f) return FALSE;
+    /* Allow longitudinal UV skew on the canyon bends and the mitered
+     * Casino Palace corners. The transverse UV span stays one full tile. */
+    if (fabsf(du - fmaxf(0, mount->uv_width)) > (course == 39 ? 0.37f : 0.08f) ||
+        fabsf(dv - fmaxf(0, -mount->uv_width)) > (course == 38 ? 0.16f : 0.08f)) return FALSE;
+    /* The reactor tube runs straight down local Z. Use one matching facet
+     * on each wall above the floor, leaving the central lane and roof clear.
+     * Fire Field wraps V around a six-sided rail. Use its inner bevel only. */
+    if (course == 41 && (a.y < -16.0f || a.y > -10.0f || b.y < -16.0f || b.y > -10.0f)) return FALSE;
+    if (course == 44 && fabsf(t[1] + u[1] - 5.0f / 6.0f) > 0.05f) return FALSE;
     if (mount->shoulder) {
         u32 i;
         for (i = 0; i < s_points; i++) {
@@ -109,7 +126,7 @@ static BOOL edge(const u8* v, u32 stride, u32 uv, const Mount* mount, Edge* out)
     return TRUE;
 }
 
-static void populate(Edge a, Edge b, u32 owner) {
+static void populate(Edge a, Edge b, u32 owner, f32 height) {
     Vec along, delta;
     PSVECSubtract(&b.center, &a.center, &along);
     PSVECSubtract(&b.across, &a.across, &delta);
@@ -140,7 +157,7 @@ static void populate(Edge a, Edge b, u32 owner) {
         static const f32 radius[] = {1.0f, 1.0f, 0.89f, 0.68f};
         static const f32 reach[] = {1.0f, 1.0f, 0.83f, 0.69f};
         for (u32 k = 0; k < 4; k++) {
-            Vec p = add(center, up, h[k]);
+            Vec p = add(center, up, h[k] * height);
             for (u32 corner = 0; corner < 4; corner++) {
                 Vec q = add(p, along, (corner < 2 ? -extent : extent) * reach[k]);
                 q = add(q, across, (corner == 1 || corner == 2 ? width : -width) * radius[k]);
@@ -150,9 +167,39 @@ static void populate(Edge a, Edge b, u32 owner) {
     }
 }
 
+/* Chapter 9 has no kerb. Each triangle spans the entire ribbon, with its
+ * two equal-U vertices on one open edge. Inset a low glass stud into that
+ * triangle, a metre from the drop, independent of the scrolling textures. */
+static void glass_edge(const u8* v, u32 stride, u32 uv, u32 owner) {
+    f32 u[3];
+    for (u32 i = 0; i < 3; i++) memcpy(&u[i], v + i * stride + uv, sizeof(f32));
+    u32 i;
+    for (i = 0; i < 3; i++) {
+        if (u[i] == u[(i + 1) % 3] && fabsf(u[i] - u[(i + 2) % 3]) == 1.0f) break;
+    }
+    if (i == 3) return;
+    const u8* p = v + i * stride;
+    const u8* q = v + (i + 1) % 3 * stride;
+    const u8* r = v + (i + 2) % 3 * stride;
+    Vec a = position(p), b = position(q), c = position(r);
+    Vec along, inward;
+    PSVECSubtract(&b, &a, &along);
+    PSVECSubtract(&c, &a, &inward);
+    if (PSVECDotProduct(&along, &along) < 49.0f) return;
+    PSVECNormalize(&along, &along);
+    inward = add(inward, along, -PSVECDotProduct(&inward, &along));
+    if (PSVECDotProduct(&inward, &inward) < 1.0f) return;
+    PSVECNormalize(&inward, &inward);
+    Vec across;
+    PSVECScale(&inward, &across, 2.0f);
+    Edge start = {add(a, inward, 1.0f), across, position(p + sizeof(Vec))};
+    Edge end = {add(b, inward, 1.0f), across, position(q + sizeof(Vec))};
+    populate(start, end, owner, 0.32f);
+}
+
 /* Native display lists contain unaligned direct vertex records. Only consume
  * complete pairs on triangle strips and never carry an edge across a restart. */
-static void read_mesh(GmaMesh* mesh, u32 owner, const Mount* mount, BOOL shoulder) {
+static void read_mesh(GmaMesh* mesh, u32 owner, s32 course, BOOL shoulder) {
     u32 attrs = mesh->vtx_attrs;
     u32 uv = 24;
     if (attrs & (1u << GX_VA_NBT)) {
@@ -184,13 +231,15 @@ static void read_mesh(GmaMesh* mesh, u32 owner, const Mount* mount, BOOL shoulde
             const u8* v = p + j * stride;
             if (shoulder) {
                 if (s_points < ARRAY_COUNT(s_shoulder)) s_shoulder[s_points++] = position(v);
+            } else if (course == 45) {
+                if (j + 2 < count) glass_edge(v, stride, uv, owner);
             } else if (j + 1 < count) {
                 Edge next;
-                if (!edge(v, stride, uv, mount, &next)) {
+                if (!edge(v, stride, uv, course, &next)) {
                     linked = FALSE;
                     continue;
                 }
-                if (linked) populate(last, next, owner);
+                if (linked) populate(last, next, owner, 1.0f);
                 last = next;
                 linked = TRUE;
                 j++;
@@ -226,8 +275,8 @@ void cx_verges_prepare(s32 course) {
             (obj->flags & (0x100000u | 0x300u))) continue; /* sway or billboard */
         const char* name = tmpl->lods[0].name;
         if (!name || strncmp(name, prefix, 4)) continue;
-        if (course == 16 || course == 28 || course == 29) {
-            /* The sloping inner panel of the actual guardrail. */
+        if (course == 16 || course == 28 || course == 29 || course == 39 || course == 42 || course == 44) {
+            /* The sloping inner panel or cap of the actual guardrail. */
             if (strncmp(name + 4, "GUARDRAIL", 9)) continue;
         } else if (strncmp(name + 4, "ROAD", 4) && strncmp(name + 4, "RAINROAD", 8)) {
             continue;
@@ -249,14 +298,16 @@ void cx_verges_prepare(s32 course) {
         s_points = 0;
         for (u32 pass = mount->shoulder ? 0 : 1; pass < 2; pass++) {
             u32 meshes = model->opaque_mesh_count;
-            if (course == 28) meshes += model->translucent_mesh_count;
+            if (course == 28 || course == 41 || course == 45) meshes += model->translucent_mesh_count;
             GmaMesh* mesh = gma_model_first_mesh(model);
             for (u32 j = 0; j < meshes; j++, mesh = gma_mesh_next(mesh)) {
                 if (!mesh->tex_count || mesh->tex_index[0] >= model->tex_count) continue;
                 const GmaTexture* tex = &gma_model_textures(model)[mesh->tex_index[0]];
-                if (!(tex->flags & GMA_TEX_DEFERRED) && tex->tpl_index == (pass ? mount->slot : mount->shoulder)) {
-                    read_mesh(mesh, i, mount, !pass);
-                }
+                /* The same tube cross-section alternates between opaque
+                 * sleeves (118) and translucent spans (116). */
+                if (tex->flags & GMA_TEX_DEFERRED) continue;
+                if (tex->tpl_index == (pass ? mount->slot : mount->shoulder) || (course == 41 && tex->tpl_index == 116))
+                    read_mesh(mesh, i, course, !pass);
             }
         }
         if (s_count > first) s_groups[s_groups_used++] = (Placement){{i}, 1};

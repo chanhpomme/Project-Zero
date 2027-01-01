@@ -120,6 +120,13 @@ if(TARGET fzgx AND TARGET fzgx_cx_cockpit)
                    -P ${PROJECT_SOURCE_DIR}/tests/scenarios/run_scenario.cmake)
   set_tests_properties(app_cockpit_view PROPERTIES TIMEOUT 300 SKIP_REGULAR_EXPRESSION "scenario skipped")
   fzgx_scenario_test(app_cockpit_view ${CMAKE_CURRENT_SOURCE_DIR}/cockpit_view.txt)
+
+  add_test(NAME app_story_cockpit
+           COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:fzgx> -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/story_cockpit.txt
+                   -DFRAMES=7400 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/story_cockpit
+                   -P ${PROJECT_SOURCE_DIR}/tests/scenarios/run_scenario.cmake)
+  set_tests_properties(app_story_cockpit PROPERTIES TIMEOUT 300 SKIP_REGULAR_EXPRESSION "scenario skipped")
+  fzgx_scenario_test(app_story_cockpit ${CMAKE_CURRENT_SOURCE_DIR}/story_cockpit.txt)
 endif()
 
 # The stall catcher in a real-time session (docs/DIAGNOSTICS.md "Stalls", tests/app/check_stall.cmake, three runs,

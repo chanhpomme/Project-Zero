@@ -135,6 +135,8 @@ const char* glyph(char c) {
       return "000868";
     case 'M':
       return "0800346068";
+    case 'N':
+      return "08006860";
     case 'P':
       return "08005061635404";
     case 'S':
@@ -231,6 +233,14 @@ void Projector::map(const GXPortCockpit& d) {
     line(a, b, 3.2f, green);
     // Seal the joins of the short arcs without adding markers to the course.
     disc(a.x, a.y, 1.55f, green, 6);
+    if (d.chapter == 5 && d.segment_count == 1) {
+      // The escape tube is a straight line. Mark each tenth of the route.
+      for (int j = 0; j <= 10; ++j) {
+        float u = a.x + (b.x - a.x) * j / 10, v = a.y + (b.y - a.y) * j / 10;
+        float w = j % 5 == 0 ? 14.f : 6.f;
+        line({u - w, v - w * .14f}, {u + w, v + w * .14f}, 2, j == 10 ? white : green);
+      }
+    }
   }
   for (int i = 0; i < d.map_racer_count; ++i) {
     Point a = point(d.racers_on_map[i].x, d.racers_on_map[i].z);
@@ -260,7 +270,21 @@ void Projector::hud(const GXPortCockpit& d) {
   char buf[32];
   left = false;
   std::snprintf(buf, sizeof buf, "%d", std::clamp(int(d.speed), 0, 9999));
-  lens(749, 608, 122, 21, {0x40b36a, Glow, 26});
+  if (d.minimum_speed > 0) {
+    // Same 300 km/h range as the mission gauge. Keep the warning in
+    // sight next to the live speed, including on narrow displays.
+    float reserve = std::clamp((d.speed - d.minimum_speed) / 300.f, 0.f, 1.f);
+    uint32_t color = reserve == 0 ? 0xff2411 : reserve < 0.34f ? 0xffb21b : green;
+    lens(749, 608, 122, 21, {color, Glow, reserve == 0 ? 130 : 36});
+    for (int side : {-1, 1}) {
+      for (int i = 0; i < 6; ++i) {
+        float y = 597.f + i * 4.f, x = 750 + side * (96 - std::abs(y - 607));
+        line({x, y}, {x + side * 10.f, y}, 2.7f, reserve == 0 || reserve * 6 > 5 - i ? color : 0x273333);
+      }
+    }
+  } else {
+    lens(749, 608, 122, 21, {0x40b36a, Glow, 26});
+  }
   // Centre the four-digit sweep and its units between the grips at full lock.
   digits(buf, 782, 594, 27.5f, 26.5f);
   label("KM/H", 788, 604, 39, 11);
@@ -288,6 +312,10 @@ void Projector::hud(const GXPortCockpit& d) {
     label("POS", 0, 0, 40, 15);
     std::snprintf(buf, sizeof buf, "%02d/%02d", d.rank, d.racers);
     digits(buf, 123, -5, 17, 22);
+  } else if (d.chapter) {
+    label("CHAPTER", 0, 0, 86, 15);
+    std::snprintf(buf, sizeof buf, "%d", d.chapter);
+    digits(buf, 119, -5, 17, 22);
   } else if (d.practice) {
     label("PRACTICE", 0, 0, 98, 15);
   } else {
@@ -318,7 +346,13 @@ void Projector::hud(const GXPortCockpit& d) {
     if (d.gap_sign > 0) line({89.5f, 55.5f}, {89.5f, 66.5f}, 2.4f, colour);
   }
   clock(d.gap_sign ? "GAP" : "TIME", 53, d.minutes, d.seconds, d.millis);
-  clock(d.last_lap ? "LAST LAP" : "LAP TIME", 83, d.lap_minutes, d.lap_seconds, d.lap_millis);
+  if (d.minimum_speed > 0) {
+    label("MIN KM/H", 8, 83, 96, 15);
+    std::snprintf(buf, sizeof buf, "%d", d.minimum_speed);
+    digits(buf, 233, 81, 19, 20);
+  } else {
+    clock(d.last_lap ? "LAST LAP" : "LAP TIME", 83, d.lap_minutes, d.lap_seconds, d.lap_millis);
+  }
 }
 
 // The eye sits inside the stream. Each ribbon travels down a curved lane

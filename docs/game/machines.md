@@ -96,8 +96,15 @@ Blue Falcon colour. The three displays sit inside raised bezels, with a fixed be
 boot behind the steering wheel.
 The windscreen follows the shallow arch and two side folds of the Blue Falcon's exterior glass.
 The roof frame sits above the driver's forward view.
-Without that file, the camera cycle stays unchanged. Story, split screen, cinematic cameras and replays keep
+Without that file, the camera cycle stays unchanged. Split screen, cinematic cameras and replays keep
 the original views. The cockpit selection lasts through rescues and retries within the race.
+
+All nine Story missions support this camera. The windscreen keeps mission prompts, targets
+and the final ghost marker. The left display shows the chapter when there is no position.
+Chapter 5 marks progress through the escape tube in tenths on the right display.
+In Chapter 6 the left display shows the minimum speed for the current difficulty.
+The segments beside the speedometer show the remaining margin up to 300 km/h above
+the minimum. They turn amber near the threshold and red at or below it.
 
 **F-ZERO CX → Camera → Boost effects** controls the boost pulse, speed streaks and extra
 field of view together. Each successful Y boost or dash plate sends a pulse from the wheel to

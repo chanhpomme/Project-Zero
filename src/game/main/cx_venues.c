@@ -49,8 +49,21 @@ static u8 venue_material(s32 course, const char* name, u16 slot, BOOL stage) {
         }
         break;
 
-    case 8: case 9: case 34: /* Lightning */
+    case 8: case 9: case 34: case 41: /* Lightning */
         if (stage) {
+            if (course == 41) {
+                /* The escape shaft, its armatures and the three rings. Do not
+                 * grade the closing doors, explosions or rescue helicopter. */
+                if (starts(name, "LIGS_ENERING") || starts(name, "LIGS_LASTLIG")) return GX_PORT_CIRCUIT_LIGHT;
+                /* This LOD uses the same structural cladding as the core. */
+                if (slot == 29 && strcmp(name, "C41_ROAD02_A_LOD") == 0) return GX_PORT_CIRCUIT_METAL;
+                if (starts(name, "LIGS_CORE") || starts(name, "LIGS_HALL") ||
+                    starts(name, "LIG_ROD") || starts(name, "LIG_WIRE")) {
+                    if (slot == 30 || slot == 44 || slot == 45) return GX_PORT_CIRCUIT_LIGHT;
+                    return GX_PORT_CIRCUIT_METAL;
+                }
+                break;
+            }
             if (starts(name, "LIG_GUIDELING") || starts(name, "LIG_BEAMLIGHT")) return GX_PORT_CIRCUIT_LIGHT;
             if (starts(name, "LIG_")) {
                 /* The same blue and amber engine lights occupy different slots. */
@@ -107,8 +120,13 @@ static u8 venue_material(s32 course, const char* name, u16 slot, BOOL stage) {
         }
         break;
 
-    case 16: case 29: /* Casino Palace */
+    case 16: case 29: case 39: /* Casino Palace */
         if (stage) {
+            if (course == 39) {
+                if (starts(name, "S_SLOTREEL") || starts(name, "TOPLIGHT")) return GX_PORT_CIRCUIT_LIGHT;
+                if (starts(name, "VIPBOX") || starts(name, "S_SLOT_GATE")) return GX_PORT_CIRCUIT_METAL;
+                break;
+            }
             if (starts(name, "SIGNRING") || starts(name, "SLOT_REEL")) return GX_PORT_CIRCUIT_LIGHT;
             if (starts(name, "SLOT") || starts(name, "DOOR_")) return GX_PORT_CIRCUIT_METAL;
         } else {
@@ -152,9 +170,9 @@ static u8 venue_material(s32 course, const char* name, u16 slot, BOOL stage) {
         }
         break;
 
-    case 28: /* Phantom Road. Retain the additive colour of the scrolling cube faces. */
+    case 28: case 45: /* Phantom Road. Retain the additive colour of the scrolling cube faces. */
         if (stage) {
-            if (starts(name, "C28_BLOCK")) return GX_PORT_CIRCUIT_WATER;
+            if (starts(name, course == 45 ? "C45_BLOCK" : "C28_BLOCK")) return GX_PORT_CIRCUIT_WATER;
         } else {
             if (strstr(name, "SPHERE")) return GX_PORT_CIRCUIT_SKY;
             if (starts(name, "CUBE01") || starts(name, "WALL01") || strstr(name, "GROUND_PLANE")) return GX_PORT_CIRCUIT_WATER;
@@ -171,6 +189,71 @@ static u8 venue_material(s32 course, const char* name, u16 slot, BOOL stage) {
             if (starts(name, "MET_SOLPANEL") || starts(name, "SAT_WING")) return GX_PORT_CIRCUIT_FACADE;
             if (starts(name, "MET_CATAPALT") || starts(name, "MET_POLE") || starts(name, "MET_RO") ||
                 starts(name, "SATELLITE")) return GX_PORT_CIRCUIT_METAL;
+        }
+        break;
+
+    case 37: /* Training stadium. bg_com_s has its own skyline and tower sheets. */
+        if (stage) break;
+        if (starts(name, "MUT_GROUND")) return GX_PORT_CIRCUIT_SKY;
+        if (starts(name, "E3_SIG_") || starts(name, "MUT_TELEVISION") || starts(name, "CASINO_SIGN") ||
+            starts(name, "TOTAL_BET") || slot == 69) return GX_PORT_CIRCUIT_LIGHT;
+        if (starts(name, "FARBIL") || starts(name, "BUILDING_") || starts(name, "MUT_BUILDING") ||
+            starts(name, "MUT_PODHOUSE") || starts(name, "MUT_UEKIHOUSE") || starts(name, "PODHOUSE") ||
+            starts(name, "STBUILDING") || starts(name, "TOWER") || starts(name, "ST_HOME")) {
+            if (slot == 65 || slot == 105 || slot == 108) return GX_PORT_CIRCUIT_FACADE;
+            return GX_PORT_CIRCUIT_METAL;
+        }
+        if (starts(name, "GROBJ") || starts(name, "STADIUM") || starts(name, "STAND_") ||
+            starts(name, "COM_TUNNEL") || starts(name, "CHIPBLDG") || starts(name, "ROULETTE") ||
+            starts(name, "CASINO_STADIUM") || starts(name, "CASINO_FLOOR")) return GX_PORT_CIRCUIT_METAL;
+        break;
+
+    case 38: /* Canyon duel. RIVER01 also contains the sandstone river banks. */
+        if (stage) break;
+        if (starts(name, "SAN_SKY")) return GX_PORT_CIRCUIT_SKY;
+        if (starts(name, "RIVER") && (slot == 9 || slot == 11)) return GX_PORT_CIRCUIT_WATER;
+        if (slot == 5 && (starts(name, "SAN_GROUND") || starts(name, "RIVER") ||
+            starts(name, "BIGROCK") || starts(name, "ROCK"))) return GX_PORT_CIRCUIT_TERRAIN;
+        break;
+
+    case 40: /* Night crossing. The quay and water share one model. */
+        if (stage) break;
+        if (starts(name, "BIG_SKY") || starts(name, "BIGS_SKY")) return GX_PORT_CIRCUIT_SKY;
+        if (starts(name, "BIG_GROUND")) {
+            if (slot == 72) return GX_PORT_CIRCUIT_WATER;
+            return slot == 39 ? GX_PORT_CIRCUIT_TERRAIN : GX_PORT_CIRCUIT_METAL;
+        }
+        if (starts(name, "GLIGHT_LUSTER") || starts(name, "BIGS_GATE_NEON")) return GX_PORT_CIRCUIT_LIGHT;
+        if (starts(name, "BIGS_") || starts(name, "BIG_S_BUIL") || starts(name, "GUARDLIGHT")) {
+            if (slot == 0 || slot == 2 || slot == 38 || slot == 73) return GX_PORT_CIRCUIT_LIGHT;
+            if (slot == 18 || slot == 24 || slot == 26 || slot == 28 || slot == 32 || slot == 34)
+                return GX_PORT_CIRCUIT_FACADE;
+            return GX_PORT_CIRCUIT_METAL;
+        }
+        break;
+
+    case 42: /* Port Town's elevated freeway, separate from the race harbour. */
+        if (stage) break;
+        if (starts(name, "GROUND_SKY")) return GX_PORT_CIRCUIT_SKY;
+        if (starts(name, "GROUND_CLOUD")) return slot == 7 ? GX_PORT_CIRCUIT_LIGHT : GX_PORT_CIRCUIT_TERRAIN;
+        if (starts(name, "STREET_LIGHT")) return slot < 84 ? GX_PORT_CIRCUIT_METAL : GX_PORT_CIRCUIT_LIGHT;
+        if (starts(name, "BLDG_") || starts(name, "CRANE") || starts(name, "SUB_SHAFT") ||
+            starts(name, "SHIP_BAY") || starts(name, "WAREHOUSE")) {
+            if (slot == 64 || slot == 81) return GX_PORT_CIRCUIT_LIGHT;
+            if (slot == 18 || slot == 22 || slot == 25 || slot == 31 || (slot >= 61 && slot <= 68))
+                return GX_PORT_CIRCUIT_FACADE;
+            return GX_PORT_CIRCUIT_METAL;
+        }
+        break;
+
+    case 44: /* Fire Field. The lava pool and the cave are both stage meshes. */
+        if (stage) {
+            if (starts(name, "FIRS_GROUND") && (slot == 36 || slot == 38)) return GX_PORT_CIRCUIT_WATER;
+            if (starts(name, "FIRS_CAVE") && slot != 33) return GX_PORT_CIRCUIT_TERRAIN;
+            if (starts(name, "FIRS_BONE") || starts(name, "FIRS_BACKBONE") || starts(name, "FIR_S_HORN"))
+                return GX_PORT_CIRCUIT_METAL;
+        } else if (starts(name, "FIRS_STAND") || starts(name, "FIRS_DAIZA")) {
+            return GX_PORT_CIRCUIT_METAL;
         }
         break;
     }
@@ -200,7 +283,8 @@ static void tag_archive(s32 course, Gma* archive, BOOL stage) {
 }
 
 void cx_venues_prepare(s32 course, Gma* bg, Gma* stage) {
-    if (cx_course_mute_city(course)) return;
+    /* Chapter 7 shares the full Mute City skyline and its material pass. */
+    if (cx_mute_city_background(course)) return;
     tag_archive(course, bg, FALSE);
     if (cx_course_other(course)) tag_archive(course, stage, TRUE);
 }

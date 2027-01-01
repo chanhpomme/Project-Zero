@@ -1,7 +1,7 @@
 # Mute City circuits
 
 Use **F-ZERO CX → Courses → Enhanced circuits** to switch the visual upgrade
-on or off for [all 26 race circuits](CIRCUITS.md), including the three Mute City layouts. The existing
+on or off for [all 26 race circuits and nine Story chapters](CIRCUITS.md). The existing
 `[fzero_cx] twist_road` setting controls the group, so saved preferences carry over.
 It works independently of the machine, cockpit and energy recharge settings.
 The default is off.
@@ -12,8 +12,8 @@ The default is off.
 | Serial Gaps | Sapphire | 846 fitted lamps, tapering shoulders, copper tunnel panels, recessed cyan strips and reflective tunnel floors |
 | Sonic Oval | AX | 600 fitted lamps, perforated decking and curved towers alongside the casino displays, searchlights and roulette wheel |
 
-Mute City uses race archives 1, 3 and 36.
-Story stages have separate archives and keep their original art.
+Mute City uses race archives 1, 3 and 36. Story Chapter 7 shares its
+skyline and towers, with a separate start grid and road in archive 43.
 
 ## Night lighting and cockpit
 
@@ -118,7 +118,7 @@ add dynamic shadows.
 1. Use identical input, scale, anti-aliasing, machine and camera on both runs. Compare
    the full lap side by side and inspect original-resolution stills at the landmarks above.
 2. Compare the recorded race state frame by frame. Check that the setting leaves
-   separate story archives unchanged and restores each original course when disabled.
+   mission rules unchanged and restores each original course when disabled.
 3. Measure frame and GPU times with no other test running. Exclude loading and capture
    stalls. Target 60 Hz within a 16.7 ms frame budget at 2× internal resolution.
 4. Run both graphics backends' scene tests, the shader sync test, the settings round trip

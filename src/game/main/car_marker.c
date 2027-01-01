@@ -216,8 +216,13 @@ void car_marker_draw(void) {
     dist = s_car_marker_chaser_dist[screen];
     chaser = s_car_marker_chaser[screen];
     self = camera_get_target(screen);
-    /* The CX windscreen has its own proximity lights in place of plates and the rear arrow. */
-    if (camera_is_chase_view(screen) == 0 || camera_cockpit_active()) {
+    if (camera_is_chase_view(screen) == 0) {
+        return;
+    }
+    /* Proximity lights replace the rear arrow, but cannot identify a
+     * mission target or the final chapter's ghost. */
+    if (camera_cockpit_active()) {
+        if (g_game_mode == MD_STORY && game_get_rival() != -1) car_marker_draw_plates();
         return;
     }
     car_marker_draw_plates();

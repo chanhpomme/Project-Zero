@@ -2842,7 +2842,7 @@ static void bg_mut_order_sky(void) {
         if (!mesh[j].tex_count || mesh[j].tex_index[0] >= sky->tex_count) return;
         slot[j] = textures[mesh[j].tex_index[0]].tpl_index;
     }
-    BOOL cx = cx_course_mute_city(stage_get_course()) && GXPortTwistRoadEnabled();
+    BOOL cx = cx_mute_city_background(stage_get_course()) && GXPortTwistRoadEnabled();
     u16 dome = oval ? 137 : 113;
     u16 horizon = oval ? 139 : 115;
     if (cx && slot[0] == horizon && slot[layers - 1] == dome && (!oval || slot[1] == 30)) {
@@ -2859,7 +2859,7 @@ static void bg_mut_order_sky(void) {
 /* bg_load can reuse the same venue across course changes. Retag at stage restart, clearing
  * the tags for unsupported stages. The option itself is live in the renderer. */
 static void bg_mut_tag_materials(void) {
-    BOOL supported = cx_course_mute_city(stage_get_course());
+    BOOL supported = cx_mute_city_background(stage_get_course());
     BOOL oval = g_bg_work.bg_id == 17;
     u32 i;
 

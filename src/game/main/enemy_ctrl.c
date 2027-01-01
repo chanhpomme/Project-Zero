@@ -1968,7 +1968,8 @@ static void hud_cockpit_map(GXPortCockpit* panel, const Car* car) {
         panel->forward_x = car->orientation[2][0];
         panel->forward_z = -car->orientation[0][0];
     }
-    if (track == NULL || track->track_nodes == NULL || track->track_node_count < 2) {
+    /* The entire Chapter 5 tunnel is one 15.5 km checkpoint. */
+    if (track == NULL || track->track_nodes == NULL || track->track_node_count < 1) {
         return;
     }
     panel->segments = segments;
@@ -2076,7 +2077,7 @@ static void hud_cockpit_lighting(GXPortCockpit* panel, const Car* car) {
         panel->key_light.g = (u8)(key->color.g * power);
         panel->key_light.b = (u8)(key->color.b * power);
     }
-    panel->twist_road = cx_course_mute_city(id) && GXPortTwistRoadEnabled();
+    panel->twist_road = cx_neon_rail_slot(id) && GXPortTwistRoadEnabled();
     panel->enclosed_course = panel->twist_road && id == 3;
     for (s32 i = 0; i < 3; i++) {
         panel->light_dir[i] = source.x * car->orientation[0][i] + source.y * car->orientation[1][i] +
@@ -2147,6 +2148,12 @@ void hud_draw_cockpit(void) {
     panel.lap_seconds = course->lap_times[0].sec;
     panel.lap_millis = course->lap_times[0].msec;
     panel.practice = (g_game_settings.flags & GAME_SETTINGS_FLAG_PRACTICE) != 0;
+    if (g_game_mode == MD_STORY) {
+        panel.chapter = stage_get_course() - 36;
+        if (g_enemy_ctrl_work.screen_flags[0] & ENEMY_CTRL_SCREEN_STORY_SPEED) {
+            panel.minimum_speed = g_story_links.value ? g_story_links.value : 800;
+        }
+    }
     panel.best_minutes = course->best_lap_time.min;
     panel.best_seconds = course->best_lap_time.sec;
     panel.best_millis = course->best_lap_time.msec;
@@ -4321,8 +4328,10 @@ void hud_draw_story_mission(void) {
         sprite_clear_wide();
     }
 
-    /* the speed against the speed to keep */
-    if (g_enemy_ctrl_work.screen_flags[camera_get_current_view()] & ENEMY_CTRL_SCREEN_STORY_SPEED) {
+    /* In CX the speed reserve is on the binnacle. Keep the bomb warning
+     * and countdown in the windshield independently of the instruments. */
+    if ((g_enemy_ctrl_work.screen_flags[camera_get_current_view()] & ENEMY_CTRL_SCREEN_STORY_SPEED) &&
+        !camera_cockpit_active()) {
         s32 speed = 0;
         s32 target = 800;
         f32 y;

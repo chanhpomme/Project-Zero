@@ -651,8 +651,13 @@ bool twist_road = false;
 // so deferred draws and interpolation retain the material of the texture they actually sample.
 void update_twist_material() {
   const uint32_t tag = twist_road && g.texmap_loaded[GX_TEXMAP1] ? g.texmap[GX_TEXMAP1].twist_material : 0;
+  const uint32_t course = tag >= GX_PORT_CIRCUIT_DECK ? g.texmap[GX_TEXMAP1].circuit : 0u;
+  // The Story Grand Prix sees the same distant Mute City beyond the
+  // reflected view. Its near field still comes from its own stage.
+  const bool grand_prix = course == 43 && (tag == GX_PORT_CIRCUIT_DECK || tag == GX_PORT_CIRCUIT_GRATE ||
+                                          tag == GX_PORT_CIRCUIT_CHARGE);
   auto& order = g.pu.stage[0][2];
-  const bool panorama = twist_panorama && (tag == GX_PORT_TWIST_DECK || tag == GX_PORT_TWIST_GLASS ||
+  const bool panorama = twist_panorama && (grand_prix || tag == GX_PORT_TWIST_DECK || tag == GX_PORT_TWIST_GLASS ||
                                            tag == GX_PORT_TWIST_METAL || tag == GX_PORT_TWIST_CHARGE ||
                                            tag == GX_PORT_TWIST_GRATE || tag == GX_PORT_TWIST_CHARGE_BASE ||
                                            (tag >= GX_PORT_TWIST_SKY && tag <= GX_PORT_TWIST_GROUND));
@@ -662,7 +667,6 @@ void update_twist_material() {
   // Stage 1's spare bits travel with this draw even when another view or
   // a course transition replaces the bound texture before replay.
   auto& next = g.pu.stage[1][2];
-  const uint32_t course = tag >= GX_PORT_CIRCUIT_DECK ? g.texmap[GX_TEXMAP1].circuit : 0u;
   pu_set(next, (next & ((1u << 25) - 1)) | (course << 25));
   vu_set(g.vu.counts[2], tag ? 4u : 0u);
 }

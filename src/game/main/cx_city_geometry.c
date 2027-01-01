@@ -235,14 +235,14 @@ void cx_city_geometry_free(void) {
 }
 
 void cx_city_geometry_update(void) {
-    select_meshes(cx_course_mute_city(stage_get_course()) && GXPortTwistRoadEnabled());
+    select_meshes(cx_mute_city_background(stage_get_course()) && GXPortTwistRoadEnabled());
 }
 
 void cx_city_geometry_prepare(void) {
     /* A race restart can reuse the same venue without calling bg_free. */
     cx_city_geometry_free();
     BOOL oval = g_bg_work.bg_id == 17;
-    if ((!oval && g_bg_work.bg_id != 1) || !cx_course_mute_city(stage_get_course()) || !g_bg_gma) return;
+    if ((!oval && g_bg_work.bg_id != 1) || !cx_mute_city_background(stage_get_course()) || !g_bg_gma) return;
     for (u32 i = 0; i < g_bg_gma->model_count; i++) {
         GmaModel* model = g_bg_gma->models[i].model;
         if (!model || !gma_model_is_native(model) || (model->flags & GMA_MODEL_EFFECTIVE)) continue;

@@ -1368,6 +1368,7 @@ typedef struct GXPortCockpit {
     int lap, laps, rank, racers, minutes, seconds, millis;
     int lap_minutes, lap_seconds, lap_millis, last_lap, gap_sign;
     int practice, best_minutes, best_seconds, best_millis;
+    int chapter, minimum_speed; /* Story Mode only, zero when inactive */
     int boost_unlocked, boost_ready, boosting, dash, pit, side_attack, spin_attack;
     GXPortCockpitBoost boost_fx;
     float aspect;

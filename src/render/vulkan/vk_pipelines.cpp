@@ -161,11 +161,21 @@ uint32_t pipeline_key(const RasterState& rs) {
 // Writes target PREV except for a paired REG2 mask. Keep the interpreter for other programs.
 // Bits 25..31 of the order are CX tags, not combiner instructions.
 static bool surface_tev(const PixelUniforms& pu) {
-  if (pu.misc[0] < 1 || pu.misc[0] > 4 || pu.misc[1] > 2) return false;
+  uint32_t layers = pu.misc[0];
+  if (layers < 1 || layers > 5 || pu.misc[1] > 2) return false;
+  // The canyon's signed emboss pair is followed by a textureless K2
+  // fade. Keep the four-sample limit and validate the pair independently.
+  const auto& last = pu.stage[layers - 1];
+  if (last[0] == 0x8fe0f) {
+    if (layers < 2 || pu.stage[0][0] != 0x8fa8f || last[1] != 0x80f87 ||
+        (last[2] & 0x1ffffffu) != 0x1e77ff || last[3]) return false;
+    --layers;
+  }
+  if (layers > 4) return false;
   for (uint32_t i = 0; i < 4; ++i)
     if (pu.swap[0][i] != i) return false;
 
-  for (uint32_t i = 0; i < pu.misc[0]; ++i) {
+  for (uint32_t i = 0; i < layers; ++i) {
     const auto& s = pu.stage[i];
     const uint32_t order = s[2] & 0x1ffffffu;
     // Rain reserves a coordinate for the indirect lookup before the ripple layer.
@@ -186,7 +196,7 @@ static bool surface_tev(const PixelUniforms& pu) {
     // A detail mask written to REG2 must be consumed by the very next
     // stage. No other accepted operation reads or writes that register.
     if (s[0] == 0xc8fe8f && s[1] == 0xc801ff && (order >> 23) == 0 && ((order >> 11) & 31) == 13) {
-      if (i + 1 == pu.misc[0] || pu.stage[i + 1][0] != 0x8068f) return false;
+      if (i + 1 == layers || pu.stage[i + 1][0] != 0x8068f) return false;
       continue;
     }
     if (s[1] != 0x801ff || (order >> 23) != 0) return false;
@@ -194,7 +204,7 @@ static bool surface_tev(const PixelUniforms& pu) {
     if (s[0] == 0x80e8f && ((order >> 11) & 31) == 12) continue;  // add texture * K0
     // Only the signed addition can leave the 8-bit range. Its paired
     // subtraction consumes the full result before clamping back to 8 bits.
-    if (s[0] == 0x00ff8 && i + 1 < pu.misc[0] && pu.stage[i + 1][0] == 0xc0ff8) continue;
+    if (s[0] == 0x00ff8 && i + 1 < layers && pu.stage[i + 1][0] == 0xc0ff8) continue;
     if (s[0] == 0xc0ff8 && pu.stage[i - 1][0] == 0x00ff8) continue;
     if (s[0] != 0x8f08f && s[0] != 0x80c8f && s[0] != 0x8f980) return false;
   }
@@ -232,7 +242,8 @@ uint32_t draw_slot(uint32_t key, const VertexUniforms& vu, const PixelUniforms& 
       const uint32_t order = pu.stage[0][2];
       const uint32_t tag = (order & 255) == 0x10 ? (order >> 25) & 31 : 0;
       if (pu.misc[1]) fragment = Fragment::Indirect;
-      else if (tag >= GX_PORT_CIRCUIT_SKY && (key == 0x5c2c4 || key == 0x5c0c4)) fragment = Fragment::Venue;
+      else if (tag >= GX_PORT_CIRCUIT_SKY && (key == 0x5c2c4 || key == 0x5c0c4 || key == 0x4c2c4))
+        fragment = Fragment::Venue;
       else fragment = tag ? Fragment::Surface : Fragment::Plain;
     } else if (sprite_tev(pu)) {
       fragment = Fragment::Sprite;

@@ -1,0 +1,9 @@
+# Enable both features in the middle of a mission, with the original exterior.
+page fzero_cx
+click fzero_cx.twist_road
+click fzero_cx.cockpit_view
+expect-restart 0
+save
+expect-file settings.ini twist_road = 1
+expect-file settings.ini cockpit_view = 1
+close

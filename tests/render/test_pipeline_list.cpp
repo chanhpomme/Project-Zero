@@ -184,6 +184,24 @@ static void test_fragments() {
   CHECK(match(key, Fragment::Venue));
   pu.stage[1][2] ^= 1u << 11;
   CHECK(match(key, Fragment::General));
+  // Story 2 uses the same signed relief with a final K2 fade on rock
+  // and asphalt. These stages read PREV, preserving the GX stage clamps.
+  stage(0, 0x8fa8f, 0x80bff, 0x1c6010 | (27u << 25));
+  stage(1, 0x8f08f, 0x801ff, 0x1e7021 | (38u << 25));
+  stage(2, 0x00ff8, 0x801ff, 0x1e7032);
+  stage(3, 0xc0ff8, 0x801ff, 0x1e7733);
+  stage(4, 0x8fe0f, 0x80f87, 0x1e77ff);
+  CHECK(match(0x4c2c4, Fragment::Venue));
+  pu.stage[0][2] = 0x1c6010 | (21u << 25);
+  CHECK(match(0x4c2c4, Fragment::Surface));
+  pu.stage[4][2] ^= 1u << 11;
+  CHECK(match(0x4c2c4, Fragment::General));
+  stage(3, 0x8fe0f, 0x80f87, 0x1e77ff);
+  CHECK(match(0x4c2c4, Fragment::General));  // missing subtraction
+  stage(2, 0x8fe0f, 0x80f87, 0x1e77ff);
+  CHECK(match(0x4c2c4, Fragment::Surface));
+  stage(4, 0x80c8f, 0x801ff, 0x1e7024);
+  CHECK(match(0x4c2c4, Fragment::General));  // a fifth texture
   stage(0, 0x8482f, 0x8050f, 0x1c6700);
   CHECK(match(0x4c2c4, Fragment::Sprite));
   stage(0, 0x8f8ef, 0x80f37, 0x1c6700);

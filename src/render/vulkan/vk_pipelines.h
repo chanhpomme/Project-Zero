@@ -53,6 +53,7 @@ inline constexpr Variant kVariants[] = {
     {0x4c0c4, Fragment::Sprite},  {0x4c094, Fragment::Sprite},  {0x4c2c4, Fragment::Sprite},
     {0x4c000, Fragment::Sprite},  {0x5c0c4, Fragment::Sprite},  {0x5c2c4, Fragment::Sprite},
     {0x440c4, Fragment::Indirect}, {0x4c0c4, Fragment::Indirect}, {0x4c2c4, Fragment::Indirect},
+    {0x4c2c4, Fragment::Surface}, {0x4c2c4, Fragment::Venue},
 };
 constexpr uint32_t kPipelineSlots = kFirstVariant + sizeof kVariants / sizeof *kVariants;
 uint32_t draw_slot(uint32_t key, const VertexUniforms& vu, const PixelUniforms& pu);
