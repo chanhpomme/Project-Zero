@@ -2,6 +2,7 @@
 // as an uber shader. Reads the PixelUniforms block of uniforms.h; colour math is done on integers
 // like the console (8-bit a/b/c inputs, signed 11-bit registers).
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(set = 0, binding = 1, std140) uniform PU {
   uvec4 stage[16];
@@ -34,6 +35,7 @@ layout(set = 0, binding = 2) uniform sampler2D tex[8];
 layout(location = 0) PER_PIXEL_OR_SAMPLE in vec4 v_c0;
 layout(location = 1) PER_PIXEL_OR_SAMPLE in vec4 v_c1;
 layout(location = 2) PER_PIXEL_OR_SAMPLE in vec3 v_tc[8];
+layout(location = 10) PER_PIXEL_OR_SAMPLE in vec4 v_charge;
 
 #ifdef DUAL_SRC
 // Constant destination alpha (GXSetDstAlpha; docs/RENDERER.md "Constant destination alpha"): the EFB gets the
@@ -157,7 +159,9 @@ int tev_alpha_input(uint sel, ivec4 r[4], ivec4 texc, ivec4 rasc, int ka) {
 }
 #endif
 
-void main() {
+#include "cx_material.glsl"
+
+ivec4 tev(out ivec4 last_tex) {
   ivec4 r[4] = ivec4[4](pu.regs[0], pu.regs[1], pu.regs[2], pu.regs[3]);
   ivec4 c0 = ivec4(round(clamp(v_c0, 0.0, 1.0) * 255.0));
   ivec4 c1 = ivec4(round(clamp(v_c1, 0.0, 1.0) * 255.0));
@@ -177,7 +181,7 @@ void main() {
 
   uint ntev = clamp(pu.misc.x, 1u, 16u);
   vec2 tevcoord = vec2(0.0);
-  ivec4 last_tex = ivec4(255);
+  last_tex = ivec4(255);
   uint cdest = 0u, adest = 0u;
   for (uint s = 0u; s < ntev; s++) {
     uvec4 st = pu.stage[s];
@@ -305,7 +309,18 @@ void main() {
   }
 
   // the output is the register the last stage wrote
-  ivec4 outc = clamp(ivec4(r[cdest].rgb, r[adest].a), 0, 255);
+  return clamp(ivec4(r[cdest].rgb, r[adest].a), 0, 255);
+}
+
+void main() {
+  ivec4 last_tex = ivec4(255);
+  ivec4 outc;
+  uint flags = uint(pu.efb.z);
+  if ((flags & 1u) != 0u)
+    outc = cx_material(flags);
+  else
+    outc = tev(last_tex);
+  if (v_charge.w > 0.0) outc.rgb = cx_recharge(outc.rgb);
 
   // alpha test
   uvec4 at = pu.alpha_test;

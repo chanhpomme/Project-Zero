@@ -131,6 +131,14 @@ static inline void effect_car_mtxA_set_translate(const Vec* pos) {
 
 /* ---- kind 1: the effect of a machine ---------------------------------------------------------- */
 
+/* Keep this out of the game's Car and Effect records. Advance once per tick, independent of how
+ * many views draw this machine. Track the phase even with CX off for live menu switching. */
+static PortRecharge s_recharge[CAR_RACER_MAX];
+
+PortRecharge effect_car_recharge(s32 index) {
+    return (u32)index < CAR_RACER_MAX ? s_recharge[index] : (PortRecharge){0};
+}
+
 /* Allocates the work block, starts at the machine and spawns the four kind-4 collision effects (one per
  * Car.wall_corners record). */
 /* @orig main_rel 0x000680F8 */
@@ -143,6 +151,9 @@ void effect_car_init(Effect* effect) {
 
     effect->screen_mask = 0xFFFF;
     car = effect->owner_or_work;
+    if ((u32)car->index < CAR_RACER_MAX) {
+        s_recharge[car->index] = (PortRecharge){0};
+    }
     effect->model_or_work = alloc_calloc(g_main_heap, EFFECT_CAR_WORK_SIZE, "effect_car.c", 199);
     car_get_pos(effect->car_index, &effect->pos);
     memset(&tmpl, 0, sizeof(tmpl));
@@ -190,6 +201,16 @@ void effect_car_update(Effect* effect) {
 
     car_index = effect->car_index;
     car = effect->owner_or_work;
+    if ((u32)car_index < CAR_RACER_MAX) {
+        PortRecharge* charge = &s_recharge[car_index];
+        if (car->flags3 & CAR_FLAG3_PIT) {
+            charge->phase = charge->fade == 20 ? (charge->phase + 1) % 36 : 0;
+            charge->fade = 20;
+        } else if (charge->fade) {
+            charge->phase = (charge->phase + 1) % 36;
+            charge->fade--;
+        }
+    }
     no_input = 0;
     model = car_model_get((s8)car_index);
     lod = model->model_slot;

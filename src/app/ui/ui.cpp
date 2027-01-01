@@ -3,12 +3,14 @@
 
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
+#include <imgui_internal.h>  // RegisterUserTexture / UnregisterUserTexture
 
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -26,6 +28,7 @@ bool g_platform = false;  // imgui_impl_sdl3 runs (a window)
 int g_headless_w = 1280, g_headless_h = 720;
 float g_scale = 0.0f;  // applied to the style (0: not yet)
 ImGuiStyle g_base_style;
+std::unordered_map<std::filesystem::path, ImTextureData> g_images;
 
 struct Rect {
   float x0, y0, x1, y1;
@@ -243,6 +246,10 @@ bool init(SDL_Window* window) {
 void shutdown() {
   if (!g_init) return;
   render::overlay_shutdown();
+  // The backend needs the registered textures until it has released their GPU resources.
+  for (auto& [path, image] : g_images)
+    if (image.Pixels) ImGui::UnregisterUserTexture(&image);
+  g_images.clear();
   if (g_platform) {
     ImGui_ImplSDL3_Shutdown();
     SDL_StopTextInput(g_window);  // a text field may have started it; the game wants no text input
@@ -254,6 +261,24 @@ void shutdown() {
 }
 
 bool initialized() { return g_init; }
+
+ImTextureData* rgba_image(const std::filesystem::path& path, int width, int height) {
+  auto [it, first] = g_images.try_emplace(path);
+  ImTextureData& image = it->second;
+  if (first) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const std::streamsize bytes = std::streamsize(width) * height * 4;
+    if (!file || file.tellg() != bytes) return nullptr;
+    image.Create(ImTextureFormat_RGBA32, width, height);
+    if (!file.seekg(0).read(reinterpret_cast<char*>(image.Pixels), bytes)) {
+      image.DestroyPixels();
+      return nullptr;
+    }
+    image.UseColors = true;
+    ImGui::RegisterUserTexture(&image);
+  }
+  return image.Pixels ? &image : nullptr;
+}
 
 bool process_event(const SDL_Event& e) {
   if (!g_init || !g_platform) return false;

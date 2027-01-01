@@ -1461,7 +1461,7 @@ void race_msg_draw_final_lap(RaceMsg* msg, s32 player) {
     }
 }
 
-/* |a - b| of two PROGRESS_TIME times, as a PROGRESS_TIME time (inlined twice in race_msg_draw_gap). */
+/* |a - b| of two PROGRESS_TIME times, as a PROGRESS_TIME time. */
 static inline u32 race_msg_time_diff(u32 a, u32 b) {
     u32 msec_a = (((a >> 20) & 0xFF) * 60 + ((a >> 12) & 0xFF)) * 1000 + (a & 0xFFF);
     u32 msec_b = (((b >> 20) & 0xFF) * 60 + ((b >> 12) & 0xFF)) * 1000 + (b & 0xFFF);
@@ -1471,6 +1471,29 @@ static inline u32 race_msg_time_diff(u32 a, u32 b) {
         diff = msec_b - msec_a;
     }
     return PROGRESS_TIME(diff / 60000, diff / 1000 % 60, diff % 1000);
+}
+
+/* Both the cockpit LCD and the normal gap sprite use GX's exact split and sign. */
+BOOL race_msg_gap(const RaceMsg* msg, u32* gap, BOOL* green) {
+    u32 a;
+    u32 b;
+    s32 index;
+
+    if (msg->flags & RACE_MSG_FLAG_LAP_GAP) {
+        if (msg->lap < 1) return FALSE;
+        a = g_game_settings.leader_lap_totals[(msg->lap - 1) % 4];
+        b = msg->gap_time;
+        *green = a >= b;
+    } else {
+        if (g_game_settings.second_laps < 1) return FALSE;
+        index = (g_game_settings.second_laps - 1) % 4;
+        a = g_game_settings.leader_lap_totals[index];
+        b = g_game_settings.second_lap_totals[index];
+        *green = a <= b;
+    }
+    if (!a || !b) return FALSE;
+    *gap = race_msg_time_diff(a, b);
+    return TRUE;
 }
 
 /* The gap display of a player's screen (race_msg_draw_screen; timer RaceMsg.gap_timer from 60): the time
@@ -1485,10 +1508,7 @@ void race_msg_draw_gap(RaceMsg* msg) {
     f32 t;
     f32 scale_y;
     f32 pos_y;
-    u32 time_a;
-    u32 time_b;
     u32 gap;
-    s32 index;
     char sign;
 
     if (msg->gap_timer > 45) {
@@ -1501,35 +1521,8 @@ void race_msg_draw_gap(RaceMsg* msg) {
         alpha = 0.5f;
         t = 1.0f;
     }
-    if (msg->flags & RACE_MSG_FLAG_LAP_GAP) {
-        /* RaceMsg.lap >= 1 here */
-        time_a = g_game_settings.leader_lap_totals[(msg->lap - 1) % 4];
-        if (time_a == 0) {
-            return;
-        }
-        time_b = msg->gap_time;
-        if (time_b == 0) {
-            return;
-        }
-        gap = race_msg_time_diff(time_a, time_b);
-        if (time_a < time_b) {
-            green = FALSE;
-        }
-    } else {
-        /* GameSettings.second_laps >= 1 here */
-        index = (g_game_settings.second_laps - 1) % 4;
-        time_a = g_game_settings.leader_lap_totals[index];
-        time_b = g_game_settings.second_lap_totals[index];
-        if (time_a == 0) {
-            return;
-        }
-        if (time_b == 0) {
-            return;
-        }
-        gap = race_msg_time_diff(time_a, time_b);
-        if (time_a > time_b) {
-            green = FALSE;
-        }
+    if (!race_msg_gap(msg, &gap, &green)) {
+        return;
     }
     if (green) {
         font_print_set_color((GXColor){0x00, 0xFF, 0x00, 0x00});
@@ -1635,11 +1628,14 @@ void race_msg_draw_screen(s32 player) {
                     sprite.scale_y = sprite.scale_y * alpha;
                     sprite.scale_x = sprite.scale_x * (3.0f - 1.5f * alpha);
                 }
-                sprite_put(&sprite);
+                /* CX shows boost availability on the instrument panel. Keep GX's chime and timer. */
+                if (!camera_cockpit_active()) {
+                    sprite_put(&sprite);
+                }
             }
         }
     }
-    if (msg->lap_timer != 0 && (g_enemy_ctrl_work.screen_flags[player] & 0x01000000u)) {
+    if (!camera_cockpit_active() && msg->lap_timer != 0 && (g_enemy_ctrl_work.screen_flags[player] & 0x01000000u)) {
         /* the lap time: fades in over 15 frames, stays, fades out over the last 15 */
         if (msg->lap_timer > 75) {
             t = (f32)(90 - msg->lap_timer) / 15.0f;
@@ -1662,7 +1658,9 @@ void race_msg_draw_screen(s32 player) {
         font_printf("%02d<%02d=%03d", (s32)((time >> 20) & 0xFF), (s32)((time >> 12) & 0xFF), (s32)(time & 0xFFF));
     }
     if (msg->gap_timer != 0 && (g_enemy_ctrl_work.screen_flags[player] & 0x00400000u)) {
-        race_msg_draw_gap(msg);
+        if (!camera_cockpit_active()) {
+            race_msg_draw_gap(msg);
+        }
     } else {
         msg->flags &= ~(RACE_MSG_FLAG_LAP_GAP | RACE_MSG_FLAG_LEAD_GAP);
     }

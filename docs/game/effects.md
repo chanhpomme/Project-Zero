@@ -17,6 +17,18 @@ killed. Kind 0 and the kinds from 40 on do nothing.
 machine and spawns its particles, four kind-4 collision effects per machine, and the spawners for collisions,
 attacks, damage, explosions and the course-specific effects.
 
+The F-ZERO CX **Energy recharge** setting can keep the original GX effect, send a sweep of orange light along
+the hull, draw sharper rings or combine the sweep and rings.
+Each machine starts its own 36-frame cycle when it enters the pit and fades over 20 frames after leaving.
+The machine shader follows the local Z axis and picks out surfaces at grazing angles. The repair glow (kind 14)
+adds soft light along the same path. The original flares (kind 17) keep their orbit and random draws in all
+modes. In **Sweep + rings**, the rings use 72% brightness and the moving lights use 45% of their usual gain.
+The sweep supplies the glow so there is no second wash of light over the hull. Changes apply when play resumes.
+
+For a before-and-after comparison, keep the same machine and camera and replay the same inputs on a purple strip.
+Match the first and last `CAR_FLAG3_PIT` frames, check that energy rises identically and include the fade after
+the machine leaves. Compare the size, colour and motion against GX at normal speed before reviewing slow motion.
+
 ## Main structures
 
 - `Effect` (main/effect.h): one particle - whether it is active or dying, its kind, flags (`EFFECT_FLAG_*`), life in

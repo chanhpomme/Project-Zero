@@ -206,6 +206,7 @@ void shutdown() {
   if (!g_backend) return;
   g_backend->overlay_shutdown();
   gx::flush();
+  gx::release_blue_falcon();
   gx::destroy_all_textures();
   g_backend->shutdown();
   delete g_backend;

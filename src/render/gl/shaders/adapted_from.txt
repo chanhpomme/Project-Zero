@@ -9,9 +9,9 @@
 # Its TEV inputs without arrays are gx_linux.frag's, which macOS uses too; instead of kAlphaTest OpenGL compiles the
 # shader with "discard" defined as nothing (gl_draw.cpp create_programs).
 # sha256                                                          vulkan      opengl
-51cc45f4632d7bf064d0b6c4006a24e2c8d9deb710d3adfc4e6e26ee8a8e9385  gx.vert     gx.vert
-96c8adb123c5856bf7df21f8c6e7eed86e74b9b022379ef223be9c797420f1ec  gx.frag     gx.frag
-96c8adb123c5856bf7df21f8c6e7eed86e74b9b022379ef223be9c797420f1ec  gx.frag     gx_linux.frag (Linux: gx.frag with the TEV inputs chosen without arrays)
+3d12064cefa9b645aa2e685d4dccae9b317600abce91dac77f1c607d9ce461a7  gx.vert     gx.vert
+f76fb1de75937ee136503ca4fa71815fc3097c03bc5722c27fa8be22b2b9c97b  gx.frag     gx.frag
+f76fb1de75937ee136503ca4fa71815fc3097c03bc5722c27fa8be22b2b9c97b  gx.frag     gx_linux.frag (Linux: gx.frag with the TEV inputs chosen without arrays)
 8ca325891a67517727a915e506b2a0998acbaa602c8f6c8ed42fdf9a1c9ebae9  copy.vert   copy.vert
 7b4b842da75d904ab30db2fe26047ad6c8b7f84d891f94f28e2c1dceea264a1a  copy.frag   copy.frag
 c87fb71f1f46243a8dc93ab1f66a8a53d9bdc0e0fd1061ce49dd896585262c42  clear.frag  gl_draw.cpp:clear_efb (GL clears with glClear)
@@ -20,3 +20,4 @@ c4e52244dd31177d164222a9e4010deba125241ccf05e509db597268dbae25f7  post.vert   po
 08730895d44ea56781e8054cb29caee15b394b08ad95b8a52ec5efbb77964201  smaa.vert   smaa.vert
 0f6e9c5c4c9eab7ee6613cdae779f02b3be291e1665eac2c1a0187addb386295  smaa.frag   smaa.frag
 38f0fc0542a1bf6d919577cce21d2405d1b02f4da8d7d86e593d9c28663a28d6  present.frag present.frag
+2d876e38b05de128527c9967b4260c85d7e18796867838182b5c253e67b1b312  cx_material.glsl  (shared by both backends)

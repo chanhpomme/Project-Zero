@@ -8,6 +8,28 @@ target_link_libraries(fzgx PRIVATE fzgx_game fzgx_port fzgx_render fzgx_extract 
 # The program file is ProjectZero(.exe) (the project's name since 0.1.9, docs/STATUS.md); the target keeps its name fzgx
 # so that $<TARGET_FILE:fzgx> and the other references in the build and the tests stay as they are.
 set_target_properties(fzgx PROPERTIES OUTPUT_NAME ProjectZero)
+
+# Local CX exports are independent. A normal build needs neither the assets nor their conversion tools.
+set(cx_source "${PROJECT_SOURCE_DIR}/out/Blue-Falcon-Race")
+set(cx_assets "${CMAKE_CURRENT_BINARY_DIR}/fzero-cx")
+function(fzgx_pack_cx target source output)
+  if(NOT EXISTS "${cx_source}/${source}")
+    return()
+  endif()
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(cx_packer "${PROJECT_SOURCE_DIR}/tools/fzero_cx/pack.py")
+  add_custom_command(OUTPUT "${cx_assets}/${output}"
+    COMMAND "${Python3_EXECUTABLE}" "${cx_packer}" "${cx_source}/${source}" "${cx_assets}/${output}"
+    DEPENDS "${cx_source}/${source}" "${cx_packer}" VERBATIM)
+  add_custom_target(${target} DEPENDS "${cx_assets}/${output}")
+  add_dependencies(fzgx ${target})
+endfunction()
+fzgx_pack_cx(fzgx_cx Blue-Falcon-Race.glb blue-falcon.cx)
+fzgx_pack_cx(fzgx_cx_cockpit Blue-Falcon-Cockpit.glb cockpit.cx)
+if(TARGET fzgx_cx AND EXISTS "${cx_source}/preview.rgba")
+  add_custom_command(TARGET fzgx_cx POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${cx_source}/preview.rgba" "${cx_assets}/preview.rgba" VERBATIM)
+endif()
 # The version text: the project's version and FZGX_VERSION_SUFFIX (empty by default: a release; -rc<N> for a release
 # candidate, `-DFZGX_VERSION_SUFFIX=-rc1`, never committed). The program then names itself "1.0.0-rc1 <commit> <date>"
 # and its version information's text is 1.0.0-rc1; the version information's numbers stay 1,0,0,0. Anything else is

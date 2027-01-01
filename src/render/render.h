@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <vector>
@@ -63,6 +64,16 @@ bool init(SDL_Window* window, const Config& config);
 // The graphics API of the running renderer: "Vulkan", "OpenGL" ("" before init()).
 const char* backend_name();
 void shutdown();
+// Install the optional model for this renderer's lifetime. On failure GX continues drawing the original.
+bool load_blue_falcon(const std::filesystem::path& path);
+// Only affects a loaded CX model. Set on the game thread before drawing or while paused.
+struct BlueFalconOptions {
+  bool acceleration = true;
+  bool boost = true;
+};
+void set_blue_falcon_options(BlueFalconOptions options);
+void set_energy_recharge(bool sweep, bool rings);
+void set_cockpit_view(bool enabled, const std::filesystem::path& path, bool boost);
 bool is_initialized();
 
 // Called by the VI layer at a retrace when the game handed a frame to the VI (GXCopyDisp +

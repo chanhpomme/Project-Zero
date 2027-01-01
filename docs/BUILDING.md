@@ -102,6 +102,40 @@ wherever `--data` and `--save` say).
 - A new `.c` file under `src/game` is picked up by the next build on its own; if a build does not see it, run the
   configure step (`cmake --preset windows-clang`) again.
 
+## Optional F-ZERO CX model
+
+The **Blue Falcon 2026** switch uses a local copy of the Race model. Put the exported
+`Blue-Falcon-Race.glb` in `out/Blue-Falcon-Race/` before configuring CMake. The build runs
+`tools/fzero_cx/pack.py` with Python 3 and writes `fzero-cx/blue-falcon.cx` beside the executable.
+SDL 3.4 or newer decodes the embedded PNGs. An optional `preview.rgba` in the same source folder
+supplies the launcher image (640 × 352 pixels, RGBA8, top row first).
+
+The independent **Cockpit view** option uses `Blue-Falcon-Cockpit.glb` in the same folder. CMake
+packs it into `fzero-cx/cockpit.cx`. To regenerate the editable AX interior from its measured profiles,
+run the following in the repository root before configuring.
+
+```sh
+python3 tools/fzero_cx/cockpit_model.py out/Blue-Falcon-Race/Blue-Falcon-Cockpit.glb
+```
+
+The exporter uses Python's standard library and runs without the local AX reference images.
+The GLB contains geometry and materials, with no image maps. Short-range
+ambient occlusion is stored in `COLOR_0`. The renderer calculates reflections from the smoothed
+normals, camera and course lights. Preserve the `extras.cxSurface` IDs and `TEXCOORD_0` values
+when editing. The latter identify the part, lamp number or radial position on a boost lens.
+On the fixed energy bar, U runs from 0 at the empty end to 1 at the full end and V stays at 0.
+For `Canopy glass`, preserve alpha mode `BLEND` and the two folds at U = ±1. The shader uses
+the glass normals and the position of those folds to place reflections.
+Keep the `Steering controls`, `Strafe left` and `Strafe right` nodes in the same pivot frame.
+The two levers have separate hinge transforms in `src/render/gx/cx.cpp`.
+The 5,000-triangle wheel budget covers all three moving nodes together. On the rubber
+grips, U is +1 on the upper lip of each finger groove, −1 on the lower lip and 0 elsewhere.
+The shader uses the grip's tangent frame to round the edges as the wheel turns.
+
+Local packages copy this folder beside the program or into the Mac app's `Contents/Resources`
+before signing. Packages made with `--release` omit these local assets. A missing or unreadable
+model leaves the original machine in use.
+
 ## Common build problems
 
 | Message | What to do |

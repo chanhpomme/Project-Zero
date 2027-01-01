@@ -112,6 +112,7 @@ void burner_exit(void) {
         s_burner_kinds[burner->kind].destroy(burner);
     }
     alloc_free(g_main_heap, s_burner_work, "burner.c", 464);
+    s_burner_work = NULL;
 }
 
 /* Draws every burner (a task function of game.c and the winning module). */
@@ -467,6 +468,29 @@ static void burner_flame_draw(Burner* burner) {
     }
 }
 
+/* Both Blue Falcon burners have the same power and flash envelope. Sample one clock for the
+ * four CX nozzles, including while paused. Menu models and ghosts have no live CX flame. */
+GXPortReactor burner_port_reactor(Car* car) {
+    GXPortReactor fx = {0};
+    Burner* b;
+    if (!car || car->index < 0 || !s_burner_work) {
+        return fx;
+    }
+    for (b = burner_first(); b; b = (Burner*)b->link.next) {
+        if (b->car == car && b->kind == BURNER_KIND_FLAME) {
+            fx.frame = (u32)b->frame;
+            fx.power = b->power;
+            fx.boost = (car->flags & CAR_FLAG_BOOSTING) ? 1.0f : (f32)b->flash_time / 60.0f;
+            fx.fade = burner_get_camera_fade(car);
+            if (fx.fade == 1.0f && b->fade > 0.0f) {
+                fx.fade = b->fade;
+            }
+            break;
+        }
+    }
+    return fx;
+}
+
 /* Kind 0 (flame), drawn from the ordering table: additive sprites of the effect models (efcmdl.gma) - the
  * core glow at the nozzle (model 17), a halo (model 14), a lens flare when the flame points at the camera
  * (model 23, two stars) and the trail of the flame (model 45); for the machine the only screen follows,
@@ -510,10 +534,21 @@ static void burner_flame_draw_node(FontOrderNode* order_node) {
     s32 i;
     s32 j;
     s16 angle;
+    SelMachineModel* cx = NULL;
+    int draw_trail;
 
     burner = node->burner;
     color = burner->cur_color;
     car = burner->car;
+    /* CX replaces one burner sprite with a pair of plasma jets. Keep the history and effect_rand sequence
+     * intact, even when the sprites themselves are replaced. Ghost indices are negative. */
+    if (car->machine == SEL_MACHINE_DEFAULT && car->index >= 0) {
+        SelMachineModel* chassis = car_model_get((s8)car->index);
+        if (car_port_uses_cx(chassis) && chassis->car == car &&
+            GXPortBlueFalconUsesExhaust((car->flags & CAR_FLAG_BOOSTING) != 0)) {
+            cx = chassis;
+        }
+    }
     /* port: the frame interpolation's tag: the flame moves with its machine (docs/FRAMERATE.md; nothing changes);
      * a ghost's machine (index -2) by the address of its matrix */
     GXPortInterpObject(car->index >= 0 ? 0x10000u + (u32)car->index : 0u, car->body_mtx);
@@ -559,9 +594,23 @@ static void burner_flame_draw_node(FontOrderNode* order_node) {
         gxutil_set_z_mode(GX_TRUE, GX_ALWAYS, GX_FALSE);
     }
 
+    /* Each side is sorted with the other translucent effects, after the road shadows.
+     * On boost, layer GX's broad, moving particle wake over the narrower CX plasma.
+     * Attenuate only the wake so the two additive effects share the highlight. */
+    draw_trail = !cx;
+    if (cx && !(cx->flags & SEL_MACHINE_MODEL_FLAG_HIDDEN)) {
+        f32 opacity = car_get_alpha(car);
+        mathutil_mtxA_from_mtxB_mult_mtx(car->body_mtx);
+        GXPortDrawBlueFalconExhaust(g_mtxa, opacity, burner->offset.x > 0.0f, burner_port_reactor(car));
+        if (car->flags & CAR_FLAG_BOOSTING) {
+            fade *= 0.72f * opacity;
+            draw_trail = fade > 0.0f;
+        }
+    }
+
     /* the core glow at the nozzle */
     model = g_efcmdl_gma->models[17].model;
-    if (burner->power > 1.0f) {
+    if (!cx && burner->power > 1.0f) {
         mathutil_mtxA_from_mtxB();
         mathutil_mtxA_mult_right(burner->mtx);
         mathutil_mtxA_translate(&burner->offset);
@@ -588,7 +637,7 @@ static void burner_flame_draw_node(FontOrderNode* order_node) {
     }
 
     /* the halo, brighter the more the flame points at the camera */
-    if ((1.0f + view_dir.z) * burner->power > 0.0f) {
+    if (!cx && (1.0f + view_dir.z) * burner->power > 0.0f) {
         model = g_efcmdl_gma->models[14].model;
         mathutil_mtxA_from_mtxB_translate(&burner->world_pos);
         mathutil_mtxA_sq_from_identity();
@@ -626,7 +675,7 @@ static void burner_flame_draw_node(FontOrderNode* order_node) {
     }
 
     /* the lens flare (two stars turned by the screen position) when the flame points at the camera */
-    if (view_dir.z > 0.0f && burner->power > 1.2f) {
+    if (!cx && view_dir.z > 0.0f && burner->power > 1.2f) {
         excess = burner->power - 1.2f;
         model = g_efcmdl_gma->models[23].model;
         mathutil_mtxA_from_mtxB_translate(&burner->world_pos);
@@ -727,7 +776,7 @@ static void burner_flame_draw_node(FontOrderNode* order_node) {
         }
         gxutil_load_tex_obj(model->tex_objs, GX_TEXMAP0);
         mathutil_mtxA_from_mtxB();
-        if (count > 0) {
+        if (draw_trail && count > 0) {
             ptclput_draw_point_list(count, points);
         }
     }
@@ -797,7 +846,7 @@ static void burner_flame_draw_node(FontOrderNode* order_node) {
                 }
                 gxutil_load_tex_obj(model->tex_objs, GX_TEXMAP0);
                 mathutil_mtxA_from_mtxB();
-                if (count > 0) {
+                if (draw_trail && count > 0) {
                     ptclput_draw_point_list(count, points);
                 }
             }

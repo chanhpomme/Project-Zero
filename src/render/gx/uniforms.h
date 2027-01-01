@@ -31,7 +31,7 @@ struct alignas(16) VertexUniforms {
   float mat[2][4];         // material colour register of channel 0/1
   uint32_t chan_ctrl[4];   // control of COLOR0, COLOR1, ALPHA0, ALPHA1 (see kChan*)
   uint32_t texgen[8][4];   // x: type | src << 4 | normalize << 9, y: post matrix row, z: tex offset flags (bit0 lines, bit1 points)
-  uint32_t counts[4];      // x: number of colour channels, y: number of texgens
+  uint32_t counts[4];      // x: colour channels, y: texgens, z: CX vertex attributes, w: recharge phase + fade
   float raster[4];         // line width, point size (EFB pixels), viewport width, height (EFB pixels)
   float tex_offset[4];     // line, point texture coordinate offsets (normalised units)
 };
@@ -61,7 +61,7 @@ struct alignas(16) PixelUniforms {
   int32_t ind_mtx[3][2][4];  // indirect matrices: two rows of three s1.10 values, w = scale exponent
   uint32_t pe[4];            // x: dst alpha enable, y: dst alpha value, z: EFB has alpha, w: alpha compare ref1
   float texsize[8][4];       // w, h, 1/w, 1/h of every texture map
-  float efb[4];              // x: EFB pixels per native pixel
+  float efb[4];              // xy: EFB pixels per native pixel, z: CX material flags, w: CX opacity
 };
 static_assert(sizeof(PixelUniforms) == 56 * 16, "PixelUniforms layout");
 

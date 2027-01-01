@@ -21,7 +21,7 @@
 # supersampling 4x and SMAA in the menu: closing it must wait for the worker, drawing "Preparing graphics..." over the
 # menu, and the game thread must still make no pipeline.
 # (0.9.1) Every setting the menu changed is one line in the output (the session log) when it closes, "menu: setting
-# changed: <file> [section] key: old -> new": scale: internal_scale 2 -> 3; remap: edge_smoothing off -> ssaa4,
+# changed: <file> [section] key: old -> new": scale: falcon_boost 1 -> 0, internal_scale 2 -> 3; remap: edge_smoothing off -> ssaa4,
 # post_smoothing off -> smaa and input.ini's a.key X -> J; wait: the two smoothing lines; base (no menu): none.
 # Needs FZGX_DATA=<extracted data folder> (skipped without).
 if(NOT DEFINED ENV{FZGX_DATA} OR "$ENV{FZGX_DATA}" STREQUAL "")
@@ -80,7 +80,8 @@ function(check_setting_lines run text)
   endif()
 endfunction()
 check_setting_lines(base "${out_base}")
-check_setting_lines(scale "${out_scale}" "menu: setting changed: settings.ini [graphics] internal_scale: 2 -> 3")
+check_setting_lines(scale "${out_scale}" "menu: setting changed: settings.ini [fzero_cx] falcon_boost: 1 -> 0"
+                    "menu: setting changed: settings.ini [graphics] internal_scale: 2 -> 3")
 check_setting_lines(remap "${out_remap}" "menu: setting changed: settings.ini [graphics] edge_smoothing: off -> ssaa4"
                     "menu: setting changed: settings.ini [graphics] post_smoothing: off -> smaa"
                     "menu: setting changed: input.ini [port1] a.key: X -> J")

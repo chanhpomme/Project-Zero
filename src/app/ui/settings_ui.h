@@ -1,6 +1,6 @@
 // The settings screen (docs/SETTINGS.md): the pages of the launcher -- Game, Graphics, Audio, Controls, Saves,
-// Diagnostics, Hotkeys, About -- over the three settings files (settings.ini: settings.h; input.ini: pad::Settings;
-// memcard.ini: card::SlotSettings). The launcher shows it before the game starts; the in-game menu shows the same
+// F-ZERO CX, Diagnostics, Hotkeys, About -- over the three settings files (settings.ini: settings.h; input.ini:
+// pad::Settings; memcard.ini: card::SlotSettings). The launcher shows it before the game starts; the menu shows the same
 // pages over the running game (Env::game_running: settings that need a restart say so).
 //
 // Main thread only. Nothing here touches the game: the Controls page reads gamepads and keys itself and maps them with
@@ -47,7 +47,7 @@ class SettingsUi {
     int backend_in_use = -1, backend_failed = -1;
     std::string backend_notice;
   };
-  enum class Page : int { Game, Graphics, Audio, Controls, Saves, Diagnostics, Hotkeys, About, Count };
+  enum class Page : int { Game, Graphics, Audio, Controls, Saves, FZeroCx, Diagnostics, Hotkeys, About, Count };
   // Start: Start game (launcher) / Back to the game (in-game menu); Quit (the in-game menu asks first); Restart: the
   // in-game menu's "Restart now" for settings that apply at the next start (asked first).
   enum class Action { None, Start, Quit, Restart };
@@ -161,6 +161,7 @@ class SettingsUi {
   void page_audio();
   void page_controls();
   void page_saves();
+  void page_fzero_cx();
   void page_diagnostics();
   void page_hotkeys();
   void page_about();
@@ -214,6 +215,8 @@ class SettingsUi {
   std::string disc_text_;
   mutable std::string data_checked_;
   mutable bool data_valid_ = false;
+  bool blue_falcon_available_ = false;
+  bool cockpit_available_ = false;
   std::unique_ptr<Extraction> extraction_;
   std::shared_ptr<FileDialog> dialog_;
   SDL_Process* restore_ = nullptr;  // the restore walk or the save import (one helper process at a time)
@@ -248,6 +251,7 @@ void apply_live(SDL_Window* window, const settings::Settings& before, const sett
 // renderer starts, and after the launcher) and from apply_live; a change of the shadow quality has the game draw its
 // machines' shadows again (car_port_shadows_redraw). On the game context while the game runs.
 void apply_picture_options(const settings::Settings& s);
+void apply_cx_options(const settings::Settings& s);
 // The aspect ratio and the HUD placement of the ultrawide option (port/vi set_target_aspect, set_hud_spread; "auto":
 // the window's shape) / the frame rate (the hook below): at start and from apply_live. A target wider than 16:9 asks
 // the game to switch its own Wide Screen option on (vi::request_wide_screen; docs/WIDESCREEN.md) only when `chosen`

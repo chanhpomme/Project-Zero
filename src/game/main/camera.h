@@ -11,6 +11,7 @@
 
 #include "game.h"
 #include "main/font.h"
+#include <stdbool.h>
 
 #define UNIT_main_rel_camera
 
@@ -318,6 +319,11 @@ u32 camera_get_view_flags(s32 view);
 void camera_set_cut(u8 view);
 /* Non-zero if view `view` is a game camera chasing its machine (Camera.kind 0). */
 s32 camera_is_chase_view(u8 view);
+/* CX cockpit instruments and driver-eye camera for the solo racer. */
+bool camera_cockpit_active(void);
+f32 camera_cockpit_steer(void);
+f32 camera_cockpit_pitch(void);
+GXPortCockpitBoost camera_cockpit_boost(void);
 /* Non-zero in CAMERA_MODE_FIX. */
 s32 camera_is_fix_mode(void);
 /* Non-zero while the live camera shows a course camera / its scripted table (live-camera modes). */

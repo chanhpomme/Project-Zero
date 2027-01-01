@@ -5,6 +5,13 @@ page game
 page audio
 page controls
 page saves
+page fzero_cx
+expect-restart 0
+click fzero_cx.blue_falcon_2026
+expect-restart 1
+click fzero_cx.falcon_boost
+click fzero_cx.blue_falcon_2026
+expect-restart 0
 page diagnostics
 page hotkeys
 page about
@@ -14,4 +21,5 @@ click graphics.internal_scale.3
 dump menu_graphics
 save
 expect-file settings.ini internal_scale = 3
+expect-file settings.ini falcon_boost = 0
 close

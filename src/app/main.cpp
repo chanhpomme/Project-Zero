@@ -31,6 +31,7 @@
 #include "disc_texts.h"
 #include "dol_assets.h"
 #include "frame_pacer.h"
+#include "fzero_cx.h"
 #include "dolphin/pad.h"
 #include "extract.h"
 #include "input_script.h"
@@ -1801,6 +1802,10 @@ int main(int argc, char** argv) {
     if (!start_graphics(window, true, ps.run, rc, api, false, true)) return 1;
     fzgx::app::ui::apply_picture_options(cl);
   }
+  // Load only after Start game has chosen the final graphics backend. All disc files stay untouched.
+  fzgx::app::ui::apply_cx_options(ps.run);
+  if (ps.run.blue_falcon_2026 && !fzgx::render::load_blue_falcon(fzgx::cx_asset_dir() / "blue-falcon.cx"))
+    std::fprintf(stderr, "F-ZERO CX: could not load blue-falcon.cx, using the original Blue Falcon.\n");
   fzgx::app::diag::set_graphics_api(api.how());  // the log's header, problem and crash reports
   if (!opt.dump_dir.empty()) fs::create_directories(opt.dump_dir);
   // Development commands of input scripts: "!debug-keys" / "!debug-keys-off" turn the original's debug keys on and

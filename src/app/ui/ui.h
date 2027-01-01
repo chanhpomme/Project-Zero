@@ -8,10 +8,12 @@
 
 #include <SDL3/SDL.h>
 
+#include <filesystem>
 #include <string>
 
 struct ImVec2;
 struct ImDrawData;
+struct ImTextureData;
 
 namespace fzgx::app::ui {
 
@@ -44,6 +46,9 @@ void reset_input();
 
 // The UI's scale: from the window's size (a 720-pixel-high window = 1) and the display's scale, at least 1.
 float scale();
+
+// An optional image of packed RGBA8 pixels. The UI context keeps it until shutdown, including across menu visits.
+ImTextureData* rgba_image(const std::filesystem::path& path, int width, int height);
 
 // The last widget's tooltip (shown while the mouse rests on it, as ImGui::SetItemTooltip; plain text, no format),
 // wrapped at tooltip_width(): every tooltip of the launcher and the in-game menu goes through it, so none runs off the

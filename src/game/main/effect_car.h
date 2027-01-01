@@ -32,6 +32,13 @@
 
 /* ---- effect_car.c (main_rel 0x680F8-0x72647) ---- */
 
+/* Visual clock per machine. One sweep every 36 simulation frames, then 20 frames of afterglow. */
+typedef struct PortRecharge {
+    u8 phase;
+    u8 fade;
+} PortRecharge;
+PortRecharge effect_car_recharge(s32 index);
+
 void effect_car_init(Effect* effect);
 void effect_car_free(Effect* effect);
 void effect_car_update(Effect* effect);

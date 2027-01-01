@@ -1,5 +1,8 @@
 // The host's gamepads: the input thread, or the direct way (host_gamepads.h, docs/INPUT_AND_SAVES.md "Threads / SDL").
 #include "host_gamepads.h"
+#ifdef __APPLE__
+#include "nso_rumble.h"
+#endif
 
 #include <SDL3/SDL.h>
 
@@ -75,11 +78,11 @@ struct alignas(64) Slot {
   std::atomic<uint32_t> buttons{0};
   std::atomic<int16_t> axis[kMaxGpAxes] = {};
   std::atomic<uint32_t> rumble_id{0};
-  std::atomic<uint64_t> rumble{0};  // low | high << 16 | duration_ms << 32
+  std::atomic<Rumble> rumble{};
   std::atomic<uint32_t> rumble_serial{0};
 };
 
-// A list of the connected gamepads: never changed once published, kept until stop() (readers may hold one).
+// A list of the connected gamepads: immutable once published. Readers retain only their current snapshot.
 struct List {
   uint64_t generation = 0;
   std::vector<Gamepad> pads;  // in id order
@@ -96,9 +99,36 @@ std::atomic<uint64_t> g_generations{0};  // the last generation handed out (star
 const std::vector<Gamepad>& kNoPads = *new std::vector<Gamepad>();
 
 Slot g_slots[kSlots];
-std::atomic<const List*> g_list{nullptr};
-// every list published (the input thread adds, stop() frees)
-std::vector<std::unique_ptr<List>>& g_lists = *new std::vector<std::unique_ptr<List>>();
+// The previous implementation kept every hot-plug list until shutdown.
+// Only take this mutex to exchange ownership after a device change, never
+// while calling SDL. Normal input reads need just a generation check.
+struct Published {
+  std::atomic<uint64_t> generation{0};
+  std::atomic<int> connected{0};  // the diagnostics thread must never take a lock
+  std::mutex mutex;
+  std::shared_ptr<const List> current;
+
+  void set(std::shared_ptr<const List> next) {
+    std::lock_guard lock(mutex);
+    current.swap(next);
+    connected.store(current ? static_cast<int>(current->pads.size()) : 0, std::memory_order_relaxed);
+    generation.store(current ? current->generation : 0, std::memory_order_release);
+  }
+
+  const List* read(bool for_refresh = false) {
+    // A reference returned by refresh() remains valid through state() and
+    // rumble() calls, even if a pad is disconnected between them.
+    thread_local std::shared_ptr<const List> latest, refreshed;
+    auto& cached = for_refresh ? refreshed : latest;
+    if ((cached ? cached->generation : 0) != generation.load(std::memory_order_acquire)) {
+      std::lock_guard lock(mutex);
+      cached = current;
+    }
+    return cached.get();
+  }
+};
+Published& g_published = *new Published();
+
 std::thread* g_thread = nullptr;
 // stop() left the thread inside SDL: no new one before it ended (written on the main thread; report_line reads it)
 std::atomic<bool> g_left_behind{false};
@@ -128,15 +158,25 @@ Change g_last_change = Change::kUnchanged;
 uint64_t g_change_calls = 0;
 void (*g_restart_hook)() = nullptr;
 
-// ---- the direct way
+// ---- open gamepads
 // ----------------------------------------------------------------------------------------------------
 
-struct Direct {
+struct Device {
   SDL_Gamepad* pad = nullptr;
   Gamepad info;  // info.id: the list's id (SDL's, unless a restart kept an earlier one)
+  void opened(SDL_JoystickID id, SDL_Gamepad* gp);
+  void close() const {
+#ifdef __APPLE__
+    if (info.nso_motor) nso::close(info.id);
+#endif
+    SDL_CloseGamepad(pad);
+  }
+  void vibrate(Rumble request) const {
+    SDL_RumbleGamepad(pad, request.low, request.high, request.duration_ms);
+  }
 };
 // the open gamepads by SDL's id
-std::map<SDL_JoystickID, Direct>& g_direct = *new std::map<SDL_JoystickID, Direct>();
+std::map<SDL_JoystickID, Device>& g_direct = *new std::map<SDL_JoystickID, Device>();
 std::vector<Gamepad>& g_direct_list = *new std::vector<Gamepad>();
 uint64_t g_direct_generation = 0;
 
@@ -179,7 +219,7 @@ bool g_known_for_next_start = false;  // (main thread)
 void remember_gamepads() {
   std::vector<Known> known;
   if (g_mode == Mode::kThread) {
-    if (const List* list = g_list.load(std::memory_order_acquire))
+    if (const List* list = g_published.read())
       for (size_t i = 0; i < list->pads.size(); i++) {
         const Gamepad& g = list->pads[i];
         known.push_back({list->sdl[i], g.id, g.guid, g.path, g.serial, g.name});
@@ -220,6 +260,25 @@ uint32_t keep_id(SDL_JoystickID sdl, const Gamepad& g) {
         "controller)\n",
         g.name.c_str(), k->id);
   return k->id;
+}
+
+void Device::opened(SDL_JoystickID id, SDL_Gamepad* gp) {
+  pad = gp;
+  info = describe(id, gp);
+  info.id = keep_id(id, info);
+#ifdef __APPLE__
+  // Finally the Controller Works 0.2.0 receives GameCube input via S2UDP
+  // but its return path uses the Pro controller's HD motor. Leave USB,
+  // other bridges and devices with native SDL rumble on their own driver.
+  const SDL_GUID guid = SDL_GetGamepadGUIDForID(id);
+  info.nso_motor = !info.rumble && SDL_GetGamepadVendor(gp) == 0x057e && SDL_GetGamepadProduct(gp) == 0x2073 &&
+                   guid.data[14] == 'u' && guid.data[15] < 4 &&
+                   info.path == "udp://127.0.0.1:" + std::to_string(24800 + guid.data[15]);
+  if (info.nso_motor) {
+    info.rumble = true;
+    nso::open(info.id);
+  }
+#endif
 }
 
 // ---- development: FZGX_TEST_VIRTUAL_PAD
@@ -326,10 +385,8 @@ void apply_test_pad(int i, SDL_Gamepad* pad) {
 // ---- the input thread
 // ----------------------------------------------------------------------------------------------------
 
-struct Open {
-  SDL_Gamepad* pad = nullptr;
+struct Open : Device {
   int slot = 0;
-  Gamepad info;                // info.id: the list's id
   uint32_t rumble_serial = 0;  // the last request carried out
   uint32_t buttons = 0;        // the state published last
   int16_t axis[kMaxGpAxes] = {};
@@ -353,15 +410,14 @@ void publish_list(const std::map<SDL_JoystickID, Open>& open) {
   for (const auto& [sdl, o] : open) by_id.push_back({sdl, &o});
   std::sort(by_id.begin(), by_id.end(),
             [](const auto& a, const auto& b) { return a.second->info.id < b.second->info.id; });
-  auto list = std::make_unique<List>();
+  auto list = std::make_shared<List>();
   list->generation = ++g_generations;
   for (const auto& [sdl, o] : by_id) {
     list->pads.push_back(o->info);
     list->slot.push_back(o->slot);
     list->sdl.push_back(static_cast<uint32_t>(sdl));
   }
-  g_list.store(list.get(), std::memory_order_release);
-  g_lists.push_back(std::move(list));
+  g_published.set(std::move(list));
 }
 
 // Opens the gamepads that came, closes those that went; a new list when anything changed.
@@ -378,7 +434,7 @@ void check_list(std::map<SDL_JoystickID, Open>& open, std::set<SDL_JoystickID>& 
     g_slots[it->second.slot].id.store(0, std::memory_order_release);
     {
       const stall::Block blocked("gamepad close (SDL)");
-      SDL_CloseGamepad(it->second.pad);
+      it->second.close();
     }
     it = open.erase(it);
     changed = true;
@@ -397,10 +453,8 @@ void check_list(std::map<SDL_JoystickID, Open>& open, std::set<SDL_JoystickID>& 
     }
     if (!gp) continue;  // tried again at the next check
     Open o;
-    o.pad = gp;
+    o.opened(id, gp);
     o.slot = slot;
-    o.info = describe(id, gp);
-    o.info.id = keep_id(id, o.info);
     Slot& s = g_slots[slot];
     o.rumble_serial = s.rumble_serial.load(std::memory_order_acquire);  // older requests were for another gamepad
     read_pad(gp, o.buttons, o.axis);
@@ -410,7 +464,7 @@ void check_list(std::map<SDL_JoystickID, Open>& open, std::set<SDL_JoystickID>& 
     open[id] = o;
     changed = true;
   }
-  if (changed || !g_list.load(std::memory_order_relaxed)) publish_list(open);
+  if (changed || !g_published.generation.load(std::memory_order_relaxed)) publish_list(open);
 }
 
 void publish_states(std::map<SDL_JoystickID, Open>& open) {
@@ -439,10 +493,8 @@ void carry_out_rumble(std::map<SDL_JoystickID, Open>& open) {
     if (serial == o.rumble_serial) continue;
     o.rumble_serial = serial;
     if (s.rumble_id.load(std::memory_order_relaxed) != o.info.id) continue;
-    const uint64_t r = s.rumble.load(std::memory_order_relaxed);
     const stall::Block blocked("gamepad rumble (SDL)");
-    SDL_RumbleGamepad(o.pad, static_cast<Uint16>(r & 0xFFFF), static_cast<Uint16>((r >> 16) & 0xFFFF),
-                      static_cast<Uint32>(r >> 32));
+    o.vibrate(s.rumble.load(std::memory_order_relaxed));
   }
 }
 
@@ -567,8 +619,10 @@ void thread_main() {
   carry_out_rumble(open);  // the last requests (the motors off at the end)
   for (auto& [id, o] : open) {
     g_slots[o.slot].id.store(0, std::memory_order_release);
-    SDL_CloseGamepad(o.pad);
+    o.close();
   }
+  // std::thread has no SDL exit hook to free per-thread gamepad names and errors.
+  SDL_CleanupTLS();
   g_cpu_ns.store(thread_cpu_ns());
   g_ended.store(true, std::memory_order_release);
 }
@@ -586,8 +640,7 @@ bool wait_for(const std::atomic<bool>& flag, int64_t wait_ns = kWaitNs) {
 // The thread an earlier stop left inside SDL has ended (g_ended): its lists and the test gamepads go (main thread).
 void forget_left_behind() {
   g_left_behind = false;
-  g_list.store(nullptr);
-  g_lists.clear();
+  g_published.set(nullptr);
   detach_test_pad();
 }
 
@@ -601,8 +654,7 @@ bool stop_waiting(int64_t wait_ns) {
     // (never joined: at the program's end, inside exit(), waiting for a thread's system end is not worth the risk;
     // after g_ended it touches nothing of this file)
     if (wait_for(g_ended, wait_ns)) {
-      g_list.store(nullptr);
-      g_lists.clear();
+      g_published.set(nullptr);
       // what it cost (the session log); an update that was still running at the stop is counted (finished)
       const double seconds = (now_ns() - g_thread_start_ns) / 1e9;
       const int64_t cpu = g_cpu_ns.load();
@@ -638,7 +690,7 @@ bool stop_waiting(int64_t wait_ns) {
     delete g_thread;
     g_thread = nullptr;
   } else if (mode == Mode::kDirect) {
-    for (auto& [id, d] : g_direct) SDL_CloseGamepad(d.pad);
+    for (auto& [id, d] : g_direct) d.close();
     g_direct.clear();
     g_direct_list.clear();
     g_direct_generation = ++g_generations;
@@ -747,7 +799,7 @@ int find_in(const List* list, uint32_t id) {
 }
 
 // The direct way's gamepad whose id or SDL's id is `id`.
-Direct* find_direct(uint32_t id) {
+Device* find_direct(uint32_t id) {
   for (auto& [sdl, d] : g_direct)
     if (d.info.id == id || static_cast<uint32_t>(sdl) == id) return &d;
   return nullptr;
@@ -892,7 +944,7 @@ Mode mode() { return g_mode; }
 const std::vector<Gamepad>& refresh(uint64_t* generation) {
   resume_if_left_ended();
   if (g_mode == Mode::kThread) {
-    const List* list = g_list.load(std::memory_order_acquire);
+    const List* list = g_published.read(true);
     if (generation) *generation = list ? list->generation : 0;
     return list ? list->pads : kNoPads;
   }
@@ -907,7 +959,7 @@ const std::vector<Gamepad>& refresh(uint64_t* generation) {
     bool changed = false;
     for (auto it = g_direct.begin(); it != g_direct.end();) {
       if (!std::binary_search(present.begin(), present.end(), it->first)) {
-        SDL_CloseGamepad(it->second.pad);
+        it->second.close();
         it = g_direct.erase(it);
         changed = true;
       } else {
@@ -917,10 +969,8 @@ const std::vector<Gamepad>& refresh(uint64_t* generation) {
     for (SDL_JoystickID id : present) {
       if (g_direct.count(id)) continue;
       if (SDL_Gamepad* gp = SDL_OpenGamepad(id)) {
-        Direct d;
-        d.pad = gp;
-        d.info = describe(id, gp);
-        d.info.id = keep_id(id, d.info);
+        Device d;
+        d.opened(id, gp);
         g_direct[id] = d;
         changed = true;
       }
@@ -939,26 +989,25 @@ const std::vector<Gamepad>& refresh(uint64_t* generation) {
 
 uint64_t generation() {
   if (g_mode == Mode::kThread) {
-    const List* list = g_list.load(std::memory_order_acquire);
-    return list ? list->generation : 0;
+    return g_published.generation.load(std::memory_order_acquire);
   }
   return g_direct_generation;
 }
 
 uint32_t listed_id(uint32_t which) {
   if (g_mode == Mode::kThread) {
-    const List* list = g_list.load(std::memory_order_acquire);
+    const List* list = g_published.read();
     const int i = find_in(list, which);
     return i < 0 ? which : list->pads[i].id;
   }
-  const Direct* d = find_direct(which);
+  const Device* d = find_direct(which);
   return d ? d->info.id : which;
 }
 
 bool state(uint32_t id, GamepadState& out) {
   out = GamepadState{};
   if (g_mode == Mode::kThread) {
-    const List* list = g_list.load(std::memory_order_acquire);
+    const List* list = g_published.read();
     const int i = find_in(list, id);
     if (i < 0) return false;
     const uint32_t listed = list->pads[i].id;
@@ -972,7 +1021,7 @@ bool state(uint32_t id, GamepadState& out) {
     for (int a = 0; a < kAxes; a++) out.axis[a] = std::clamp(axis[a] / 32767.0f, -1.0f, 1.0f);
     return true;
   }
-  const Direct* d = find_direct(id);
+  const Device* d = find_direct(id);
   if (!d) return false;
   for (int b = 0; b < kButtons; b++) out.button[b] = SDL_GetGamepadButton(d->pad, static_cast<SDL_GamepadButton>(b));
   for (int a = 0; a < kAxes; a++) {
@@ -989,27 +1038,34 @@ bool button(uint32_t id, int button) {
     return state(id, s) && s.button[button];
   }
   // (the direct way, as before: any gamepad SDL has open, also one opened by somebody else)
-  const Direct* d = find_direct(id);
+  const Device* d = find_direct(id);
   SDL_Gamepad* gp = d ? d->pad : SDL_GetGamepadFromID(static_cast<SDL_JoystickID>(id));
   return gp && SDL_GetGamepadButton(gp, static_cast<SDL_GamepadButton>(button));
 }
 
-void rumble(uint32_t id, uint16_t low, uint16_t high, uint32_t duration_ms) {
+void rumble(uint32_t id, Rumble request) {
   if (g_mode == Mode::kThread) {
-    const List* list = g_list.load(std::memory_order_acquire);
+    const List* list = g_published.read();
     const int i = find_in(list, id);
     if (i < 0) return;
+#ifdef __APPLE__
+    // Send every motor edge to the serial BLE queue. Waiting for SDL's next
+    // update could merge consecutive GX pulses during a slow device scan.
+    if (list->pads[i].nso_motor) return nso::rumble(list->pads[i].id, request);
+#endif
     Slot& s = g_slots[list->slot[i]];
     s.rumble_id.store(list->pads[i].id, std::memory_order_relaxed);
-    s.rumble.store(low | static_cast<uint64_t>(high) << 16 | static_cast<uint64_t>(duration_ms) << 32,
-                   std::memory_order_relaxed);
+    s.rumble.store(request, std::memory_order_relaxed);
     s.rumble_serial.fetch_add(1, std::memory_order_release);
     return;
   }
-  Direct* d = find_direct(id);
+  Device* d = find_direct(id);
   if (!d) return;
-  const stall::Block blocked(low || high ? "gamepad rumble (SDL)" : "gamepad rumble off (SDL)");
-  SDL_RumbleGamepad(d->pad, low, high, duration_ms);
+#ifdef __APPLE__
+  if (d->info.nso_motor) return nso::rumble(d->info.id, request);
+#endif
+  const stall::Block blocked(request.low || request.high ? "gamepad rumble (SDL)" : "gamepad rumble off (SDL)");
+  d->vibrate(request);
 }
 
 // ---- "the controls stood still"
@@ -1050,7 +1106,6 @@ std::string report_line() {
     std::snprintf(line, sizeof line, "gamepads: read on the game thread (FZGX_INPUT_THREAD=0); DirectInput %s", di);
     return line;
   }
-  const List* list = g_list.load(std::memory_order_acquire);
   const int64_t age = update_age_ns();
   char now[200];
   if (age >= kStillNs)
@@ -1064,7 +1119,7 @@ std::string report_line() {
       line, sizeof line,
       "gamepads: input thread, %d connected, DirectInput %s; %s; %llu updates, slow ones: %llu (the longest "
       "%lld ms), times the controls stood still: %llu (the longest %lld ms)",
-      list ? static_cast<int>(list->pads.size()) : 0, di, now, static_cast<unsigned long long>(g_updates.load()),
+      g_published.connected.load(std::memory_order_relaxed), di, now, static_cast<unsigned long long>(g_updates.load()),
       static_cast<unsigned long long>(g_slow_updates.load()), static_cast<long long>(g_longest_ns.load() / 1'000'000),
       static_cast<unsigned long long>(g_stood_still.load()),
       static_cast<long long>(g_longest_still_ns.load() / 1'000'000));

@@ -30,6 +30,7 @@ int shadow_scale(int q) { return q == kShadowVeryHigh ? 4 : q == kShadowHigh ? 2
 namespace {
 
 constexpr const char* kBackendNames[] = {"vulkan", "opengl"};
+constexpr const char* kRechargeNames[] = {"original", "sweep", "rings", "combined"};
 constexpr const char* kWindowModeNames[] = {"windowed", "fullscreen", "borderless"};
 constexpr const char* kFrameRateNames[] = {"fixed60", "unlocked"};
 constexpr const char* kComboNames[] = {"back+start", "guide", "none"};
@@ -94,6 +95,18 @@ std::vector<Field> make_fields() {
              "when the game's window is not in front (another window is, or it is minimized): keep_running (the "
              "default) or pause (the game and its sound wait until the window is in front again)",
              kWhenNotInFrontNames, &Settings::when_not_in_front),
+      boolean("fzero_cx", "blue_falcon_2026", A::Restart, "use the 2026 Blue Falcon in place of the original model",
+              &Settings::blue_falcon_2026),
+      boolean("fzero_cx", "falcon_acceleration", A::Live, "use CX exhaust outside boost (0 keeps GX exhaust)",
+              &Settings::falcon_acceleration),
+      boolean("fzero_cx", "falcon_boost", A::Live, "use CX halos and trails during boost (0 keeps GX boost)",
+              &Settings::falcon_boost),
+      choice("fzero_cx", "energy_recharge", A::Live, "pit effect for all machines (original, sweep, rings or combined)",
+             kRechargeNames, &Settings::energy_recharge),
+      boolean("fzero_cx", "cockpit_view", A::Live, "add a cockpit view to the camera cycle in solo races",
+              &Settings::cockpit_view),
+      boolean("fzero_cx", "cockpit_boost", A::Live, "sweep light past the canopy and widen the view on boost",
+              &Settings::cockpit_boost),
       choice("graphics", "backend", A::Restart,
              "graphics API: vulkan (the default) or opengl (try it if the game does not start or shows wrong "
              "pictures)",
@@ -490,6 +503,12 @@ Settings from_text(const std::string& text, std::vector<std::string>* warnings) 
         ok = parse_int(e.value, s.*f->i);
         break;
       case Field::kChoice: {
+        // The original CX checkbox enabled only the sweep.
+        bool enabled;
+        if (f->i == &Settings::energy_recharge && parse_bool(e.value, enabled)) {
+          s.energy_recharge = enabled ? kRechargeSweep : kRechargeOriginal;
+          break;
+        }
         ok = false;
         const std::string v = storage::lower(e.value);
         for (int c = 0; c < f->name_count; c++)

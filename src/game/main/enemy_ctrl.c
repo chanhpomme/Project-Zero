@@ -36,6 +36,7 @@
 #include "main/face.h"
 #include "main/font.h"
 #include "main/ghost.h"
+#include "main/light.h"
 #include "main/live_camera.h"
 #include "main/phys.h"
 #include "main/screen_effect.h"
@@ -1867,7 +1868,7 @@ void hud_draw_screen(void) {
         sprite_set_wide_center(96);
     }
     if ((g_enemy_ctrl_work.flags & ENEMY_CTRL_SCREEN_FACES) && camera_get_state_mode() == 0 &&
-        g_game_settings.players < 2) {
+        g_game_settings.players < 2 && !camera_cockpit_active()) {
         u8 count = face_get_slot_count();
 
         if (!(g_race_setup.flags & RACE_SETUP_FLAG_AX)) {
@@ -1916,7 +1917,24 @@ void hud_draw_view(void) {
     if (!bitmap_is_loaded(0x94)) {
         return;
     }
-    if (g_race_setup.flags & RACE_SETUP_FLAG_AX) {
+    /* CX: keep the warnings and mission prompts. Leave the HUD flags intact for lap notices and
+     * for the frame the player switches back to any other view. */
+    if (camera_cockpit_active()) {
+        s16 target = camera_get_current_target();
+
+        if (target < 0 || target >= car_get_num() || car_get_course(target) == NULL) {
+            return;
+        }
+        sprite_set_wide_center(320);
+        hud_draw_wrong_way(target);
+        if (g_race_setup.flags & RACE_SETUP_FLAG_AX) {
+            hud_draw_course_out(target);
+        } else {
+            hud_draw_story_mission();
+            hud_draw_story_messages();
+        }
+        sprite_clear_wide();
+    } else if (g_race_setup.flags & RACE_SETUP_FLAG_AX) {
         hud_draw_link_view();
     } else if (camera_get_view_num() == 1) {
         if (!(g_race_setup.flags & RACE_SETUP_FLAG_AX)) {
@@ -1927,6 +1945,223 @@ void hud_draw_view(void) {
     } else {
         hud_draw_split_view();
     }
+}
+
+/* CX: trace the loaded checkpoints without running another collision search. On a split, checkpoint
+ * zero describes the whole sector and the remaining checkpoints follow the individual branches.
+ * Combine short sections on each branch, keeping its ends at every fork and merge. */
+static void hud_cockpit_map(GXPortCockpit* panel, const Car* car) {
+    static GXPortCourseSegment segments[512];
+    const ColiCourse* track = g_coli_course;
+    const ColiCheckpoint* first[CAR_COURSE_SEG_NUM] = {0};
+    f32 spacing = car->course->lap_length / 384.0f;
+    s32 i;
+
+    panel->player_x = car->pos.x;
+    panel->player_z = car->pos.z;
+    /* Local -Z points down the nose. On a vertical climb use the right axis to recover a heading. */
+    panel->forward_x = -car->orientation[0][2];
+    panel->forward_z = -car->orientation[2][2];
+    if (fabsf(panel->forward_x) + fabsf(panel->forward_z) < 0.001f) {
+        panel->forward_x = car->orientation[2][0];
+        panel->forward_z = -car->orientation[0][0];
+    }
+    if (track == NULL || track->track_nodes == NULL || track->track_node_count < 2) {
+        return;
+    }
+    panel->segments = segments;
+    for (i = 0; i < track->track_node_count; i++) {
+        const ColiTrackNode* node = &track->track_nodes[i];
+        s32 count = node->checkpoint_count;
+        BOOL last = i + 1 == track->track_node_count || node[1].checkpoint_count != count;
+        s32 branch;
+
+        for (branch = count > 1 ? 1 : 0; branch < count && branch < CAR_COURSE_SEG_NUM; branch++) {
+            const ColiCheckpoint* cp = &node->checkpoints[branch];
+            const Vec* a;
+            const Vec* b;
+
+            if (first[branch] == NULL) {
+                first[branch] = cp;
+            }
+            if (!last && cp->dist_end - first[branch]->dist_start < spacing) {
+                continue;
+            }
+            a = &first[branch]->pos_start;
+            b = &cp->pos_end;
+            first[branch] = NULL;
+            if (a->x == b->x && a->z == b->z) {
+                continue;
+            }
+            segments[panel->segment_count++] = (GXPortCourseSegment){a->x, a->z, b->x, b->z};
+            if (panel->segment_count == (s32)ARRAY_COUNT(segments)) {
+                return;
+            }
+        }
+    }
+}
+
+/* CX: show the whole field on the map, even while held at the start. For the proximity lights,
+ * check the signed race gap and actual separation to exclude nearby branches and bridges.
+ * A machine directly behind lights both sides. */
+static void hud_cockpit_opponents(GXPortCockpit* panel, const Car* car) {
+    const u32 hidden = CAR_FLAG_OFF_COURSE | CAR_FLAG_OUT_OF_RACE | CAR_FLAG_FINISHED | CAR_FLAG_NON_RACER;
+    const u32 inactive = hidden | CAR_FLAG_HELD | CAR_FLAG_NO_INPUT;
+    s32 count = car_get_num();
+    s32 i;
+
+    for (i = 0; i < count; i++) {
+        const Car* other = car_get(i);
+        f32 gap;
+        Vec d;
+        f32 side;
+        f32 height;
+
+        if (other == car || (other->flags & hidden)) {
+            continue;
+        }
+        if (panel->map_racer_count < (s32)ARRAY_COUNT(panel->racers_on_map)) {
+            panel->racers_on_map[panel->map_racer_count++] = (GXPortCockpitRacer){other->pos.x, other->pos.z};
+        }
+        if (((car->flags | other->flags) & inactive) || (panel->nearby_left && panel->nearby_right)) {
+            continue;
+        }
+        gap = car_pair_get_distance(car->index, i);
+        if (gap < -30.0f || gap > 5.0f) {
+            continue;
+        }
+        d.x = other->pos.x - car->pos.x;
+        d.y = other->pos.y - car->pos.y;
+        d.z = other->pos.z - car->pos.z;
+        if (d.x * d.x + d.y * d.y + d.z * d.z > 32.0f * 32.0f) {
+            continue;
+        }
+        side = d.x * car->orientation[0][0] + d.y * car->orientation[1][0] + d.z * car->orientation[2][0];
+        height = d.x * car->orientation[0][1] + d.y * car->orientation[1][1] + d.z * car->orientation[2][1];
+        if (fabsf(side) > 9.0f || fabsf(height) > 6.0f || (gap > 0.0f && fabsf(side) < 1.5f)) {
+            continue;
+        }
+        panel->nearby_left |= side < 0.75f;
+        panel->nearby_right |= side > -0.75f;
+    }
+}
+
+/* The HUD is drawn after GX has switched light sets. Recover the venue lights directly and
+ * rotate the specular direction into the pilot's frame, including pitch on vertical sections. */
+static void hud_cockpit_lighting(GXPortCockpit* panel, const Car* car) {
+    const s16 id = stage_get_course();
+    const u8 venue = (u32)id < COURSE_ID_NUM ? g_course_venue[id] : 0;
+    const LightDesc* key = g_bg_car_light_lists[venue][0];
+    const CarCourse* course = car->course;
+    panel->key_light = key->color;
+    panel->course_light = g_bg_game_light_lists[venue][0]->color;
+    for (s32 i = 0; i < 3; i++) {
+        panel->light_dir[i] = -(key->dir.x * car->orientation[0][i] + key->dir.y * car->orientation[1][i] +
+                                key->dir.z * car->orientation[2][i]);
+    }
+    panel->heading = (u16)mathutil_atan2(panel->forward_x, -panel->forward_z);
+    panel->roll = mathutil_atan2(car->orientation[1][0], car->orientation[1][1]);
+    /* Whole cycles per lap avoid a jump at the line. Pause and reversing follow the car. */
+    if (course->lap_length > 0.0f) {
+        const f32 cycles = fmaxf(1.0f, roundf(course->lap_length / 240.0f));
+        const f32 phase = course->lap_distance / course->lap_length * cycles;
+        panel->light_phase = (u16)(s32)((phase - floorf(phase)) * 65536.0f);
+    }
+}
+
+/* CX: read the same machine and clock as the race HUD. The applied controls include the game's
+ * steering response, trigger mapping and accelerator/brake limits. */
+void hud_draw_cockpit(void) {
+    s16 target = camera_get_current_target();
+    const Car* car;
+    const CarCourse* course;
+    BOOL throttle;
+    GXPortCockpit panel = {0};
+
+    if (target < 0 || target >= car_get_num()) {
+        return;
+    }
+    car = car_get(target);
+    if (car == NULL || car->course == NULL) {
+        return;
+    }
+    course = car->course;
+    panel.aspect = prog_get_aspect() * prog_port_wide_factor();
+    const SelMachineModel* model = car_model_get((s8)target);
+    if (model && model->machine == SEL_MACHINE_DEFAULT) {
+        panel.variant = (u8)model->color % SEL_COLOR_NUM;
+    }
+    panel.speed = car->speed;
+    panel.energy = car->energy;
+    panel.steer = camera_cockpit_steer();
+    panel.pitch = camera_cockpit_pitch();
+    panel.strafe = car->input_strafe;
+    /* Follow the mapped race input, including the game's digital ramp. A simultaneous
+     * squeeze cancels on that axis, so retain the two independent trigger travels. */
+    panel.paddle_left = fmaxf(0.0f, -panel.strafe);
+    panel.paddle_right = fmaxf(0.0f, panel.strafe);
+    if (!(car->flags & (CAR_FLAG_NO_INPUT | CAR_FLAG_CPU)) && (u32)car->player < PAD_MAX_CONTROLLERS &&
+        (g_pad_control[car->player].flags & PAD_CONTROL_STRAFE_BOTH)) {
+        const PadAnalogF* pad = &g_pad_analog_f[car->player];
+        if (pad->trigger_l > 0.0f && pad->trigger_r > 0.0f) {
+            panel.paddle_left = pad->trigger_l;
+            panel.paddle_right = pad->trigger_r;
+        } else {
+            panel.paddle_left = panel.paddle_right = 1.0f;
+        }
+    }
+    panel.accel = car->input_accel;
+    panel.brake = car->input_brake;
+    panel.lap = course->laps_done + 1;
+    panel.laps = (g_game_settings.flags & GAME_SETTINGS_FLAG_NO_GOAL) ? 0 : game_get_laps();
+    if (panel.laps > 0 && panel.lap > panel.laps) {
+        panel.lap = panel.laps;
+    }
+    panel.racers = game_get_ranked_racer_num();
+    if ((g_enemy_ctrl_work.screen_flags[0] & ENEMY_CTRL_SCREEN_RANK) && panel.racers > 1 && course->rank < panel.racers) {
+        panel.rank = course->rank + 1;
+    }
+    panel.minutes = course->race_time.min;
+    panel.seconds = course->race_time.sec;
+    panel.millis = course->race_time.msec;
+    panel.lap_minutes = course->lap_times[0].min;
+    panel.lap_seconds = course->lap_times[0].sec;
+    panel.lap_millis = course->lap_times[0].msec;
+    /* Briefly use the same two LCD rows for GX's crossing time and gap. */
+    const RaceMsg* message = race_msg_get(0);
+    const u32 flags = g_enemy_ctrl_work.screen_flags[0];
+    if (message->lap_timer && (flags & ENEMY_CTRL_SCREEN_LAP_TIMES)) {
+        panel.last_lap = TRUE;
+        panel.lap_minutes = (message->lap_time >> 20) & 255;
+        panel.lap_seconds = (message->lap_time >> 12) & 255;
+        panel.lap_millis = message->lap_time & 4095;
+    }
+    u32 gap;
+    BOOL ahead;
+    if (message->gap_timer && (flags & 0x00400000u) && race_msg_gap(message, &gap, &ahead)) {
+        panel.gap_sign = ahead ? -1 : 1;
+        panel.minutes = (gap >> 20) & 255;
+        panel.seconds = (gap >> 12) & 255;
+        panel.millis = gap & 4095;
+    }
+    /* The gauges follow GX's lap unlock. Only the button lights need to
+     * know whether coli_car_drive_force would accept another boost now. */
+    panel.boost_unlocked = course->laps_done > 0 || (g_game_settings.flags & GAME_SETTINGS_FLAG_BOOST_FROM_START);
+    throttle = car->input_accel > 0.0f && (car->flags & CAR_FLAG_STARTED) &&
+               ((car->flags2 & CAR_FLAG2_STRAFE_RAMP) ? car->brake_frames < 30 : car->input_brake == 0.0f);
+    panel.boost_ready = panel.boost_unlocked &&
+                        !(car->flags & (CAR_FLAG_HELD | CAR_FLAG_NO_INPUT | CAR_FLAG_BOOSTING)) &&
+                        car->boost_lock_timer == 0 && car->boost_timer == 0 && car->energy > 1.0f && throttle;
+    panel.boosting = (car->flags & CAR_FLAG_BOOSTING) != 0;
+    panel.boost_fx = camera_cockpit_boost();
+    panel.dash = (car->flags & CAR_FLAG_DASH_BOOST) != 0;
+    panel.pit = (car->flags3 & CAR_FLAG3_PIT) != 0;
+    panel.side_attack = (car->flags & CAR_FLAG_SIDE_ATTACK) != 0;
+    panel.spin_attack = (car->flags & CAR_FLAG_SPIN_ATTACK) != 0;
+    hud_cockpit_map(&panel, car);
+    hud_cockpit_lighting(&panel, car);
+    hud_cockpit_opponents(&panel, car);
+    GXPortDrawCockpit(&panel);
 }
 
 /* The HUD of a single view (one player): spare machines, placing, wrong-way warning, the story mode's
@@ -2908,7 +3143,8 @@ void hud_boost_flash_update(SpriteObj* obj) {
     u32 ids[7] = {BITMAP_ID(0x94, 0x0F), BITMAP_ID(0x94, 0x10), BITMAP_ID(0x94, 0x11), BITMAP_ID(0x94, 0x12),
                   BITMAP_ID(0x94, 0x13), BITMAP_ID(0x94, 0x14), BITMAP_ID(0x94, 0x15)};
 
-    if (obj->frames < 14) {
+    /* A flash already spawned by the chase camera belongs to its energy bar. */
+    if (obj->frames < 14 && !camera_cockpit_active()) {
         obj->sprite.id = ids[obj->frames / 2];
         obj->frames++;
     } else {

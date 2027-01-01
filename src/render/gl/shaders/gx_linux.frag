@@ -8,6 +8,7 @@
 // as an uber shader. Reads the PixelUniforms block of uniforms.h; colour math is done on integers
 // like the console (8-bit a/b/c inputs, signed 11-bit registers).
 #version 410 core
+#extension GL_GOOGLE_include_directive : require
 
 layout(std140) uniform PU {  // uniform block binding 1 (glUniformBlockBinding)
   uvec4 stage[16];
@@ -33,6 +34,7 @@ in Varyings {  // gx.vert's outputs (GL: one interface block without instance na
   vec4 v_c0;
   vec4 v_c1;
   vec3 v_tc[8];
+  vec4 v_charge;
 };
 
 #ifdef DUAL_SRC
@@ -140,7 +142,9 @@ int tev_alpha_input(uint sel, ivec4 r[4], ivec4 texc, ivec4 rasc, int ka) {
   }
 }
 
-void main() {
+#include "cx_material.glsl"
+
+ivec4 tev(out ivec4 last_tex) {
   ivec4 r[4] = ivec4[4](pu.regs[0], pu.regs[1], pu.regs[2], pu.regs[3]);
   ivec4 c0 = ivec4(round(clamp(v_c0, 0.0, 1.0) * 255.0));
   ivec4 c1 = ivec4(round(clamp(v_c1, 0.0, 1.0) * 255.0));
@@ -160,7 +164,7 @@ void main() {
 
   uint ntev = clamp(pu.misc.x, 1u, 16u);
   vec2 tevcoord = vec2(0.0);
-  ivec4 last_tex = ivec4(255);
+  last_tex = ivec4(255);
   uint cdest = 0u, adest = 0u;
   for (uint s = 0u; s < ntev; s++) {
     uvec4 st = pu.stage[s];
@@ -275,7 +279,18 @@ void main() {
   }
 
   // the output is the register the last stage wrote
-  ivec4 outc = clamp(ivec4(r[cdest].rgb, r[adest].a), 0, 255);
+  return clamp(ivec4(r[cdest].rgb, r[adest].a), 0, 255);
+}
+
+void main() {
+  ivec4 last_tex = ivec4(255);
+  ivec4 outc;
+  uint flags = uint(pu.efb.z);
+  if ((flags & 1u) != 0u)
+    outc = cx_material(flags);
+  else
+    outc = tev(last_tex);
+  if (v_charge.w > 0.0) outc.rgb = cx_recharge(outc.rgb);
 
   // alpha test
   uvec4 at = pu.alpha_test;

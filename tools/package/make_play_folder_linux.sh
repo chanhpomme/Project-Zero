@@ -228,6 +228,10 @@ vulkan_copyright="$(printf '%s\n' "$vulkan_notice" | grep -m1 '^Copyright' || tr
 
 mkdir -p "$out/lib"
 cp "$app/$exe" "$out/$exe"
+if [ "$release" = 0 ] && { [ -f "$app/fzero-cx/blue-falcon.cx" ] || [ -f "$app/fzero-cx/cockpit.cx" ]; }; then
+  mkdir -p "$out/fzero-cx"
+  cp "$app/fzero-cx/"* "$out/fzero-cx/"
+fi
 cp "$app/lib/$sdl_lib" "$out/lib/$sdl_lib"
 # the build keeps debug information for development; the play copy keeps only the symbol table (function names)
 "$strip_tool" --strip-debug "$out/$exe"

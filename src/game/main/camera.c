@@ -247,6 +247,19 @@ static f32 s_camera_car_dist[CAMERA_CAR_NUM];
 /* 0x6F59C (0x24 bytes): the machines sorted near to far. */
 static u8 s_camera_car_order[CAMERA_CAR_NUM];
 
+/* Port: the CX view shares the seat camera's physical row 0. Keep the extra step local to this
+ * race so retries and rescues restore the selection without adding a row to the save data. */
+static bool s_cx_cockpit_selected;
+static bool s_cx_cockpit_was_active;
+typedef struct YokeAxis {
+    f32 position;
+    f32 velocity;
+} YokeAxis;
+static YokeAxis s_cx_yoke_steer;
+static YokeAxis s_cx_yoke_pitch;
+static GXPortCockpitBoost s_cx_boost;
+static f32 s_cx_boost_ramp;
+
 /* port: psq_st through GQR2 (u8, set by mathutil_init): clamped to 0..255, then truncated. */
 static u8 camera_quantize_u8(f32 x) {
     if (!(x > 0.0f)) {
@@ -641,6 +654,7 @@ void camera_set_view(u8 view) {
     f32 fovy;
     f32 aspect;
     f32 z_near;
+    f32 spread = 1.0f;
     MtxPtr prev_view_mtx;
     MtxPtr view_mtx;
     Vec* eye;
@@ -902,7 +916,10 @@ void camera_set_view(u8 view) {
     mathutil_mtx_copy(view_mtx, mathutil_scratch()->mtxb);
     view_frustum_load(frustum);
     /* port: the culling of drawn-only objects sees the widened picture (font.h; the game's frustum stays as it is) */
-    view_frustum_port_set_display(prog_port_wide_factor());
+    if (view == 0 && s_cx_cockpit_was_active && camera_cockpit_active()) {
+        spread += 0.055f * camera_cockpit_boost().power;
+    }
+    view_frustum_port_set_display(prog_port_wide_factor() * spread);
 
     /* Near plane from the field of view (degrees): 10 below 5, 5 below 15, 1 below 30, else 0.1; far plane 90000. */
     z_near = 0.1f;
@@ -926,6 +943,13 @@ void camera_set_view(u8 view) {
         }
     }
     prog_set_perspective(fovy, aspect, z_near, 90000.0f);
+    if (spread > 1.0f) {
+        /* Widen just the road by about three degrees. Keep GX's camera history, the frustum
+         * used for gameplay and prog_get_perspective (weather spawning) unchanged. */
+        g_gxutil_projection[1] /= spread;
+        g_gxutil_projection[3] /= spread;
+        GXSetProjectionv(g_gxutil_projection);
+    }
     camera_sound_update();
     /* port: the frame interpolation's tag of the view (docs/FRAMERATE.md; nothing changes in the game) */
     GXPortInterpView(view, view_mtx);
@@ -970,6 +994,8 @@ static void camera_disp(void* arg) {
  * car_colchg_epilog, customize_epilog, game_exit, sel_epilog, winning_cleanup. */
 /* @orig main_rel 0x00006400 */
 void camera_destroy(void) {
+    s_cx_cockpit_selected = false;
+    s_cx_cockpit_was_active = false;
     alloc_free(g_main_heap, s_live_camera, "camera.c", 0x396);
     alloc_free(g_main_heap, s_game_cameras, "camera.c", 0x397);
     alloc_free(g_main_heap, s_camera_mgr, "camera.c", 0x398);
@@ -1359,6 +1385,70 @@ s32 camera_is_chase_view(u8 view) {
             return 0;
     }
     return s_game_cameras[view].kind == 0;
+}
+
+static bool camera_cockpit_available(void) {
+    return g_game_mode == MD_GAME && g_game_settings.players == 1 &&
+           (g_game_race_state == SMD_GAME_RACE_START || g_game_race_state == SMD_GAME_RACE) &&
+           camera_get_mode() == CAMERA_MODE_1P && camera_is_chase_view(0) && s_game_cameras[0].target == 0 &&
+           !replay_is_playing() && GXPortCockpitEnabled();
+}
+
+bool camera_cockpit_active(void) {
+    return s_cx_cockpit_selected && camera_cockpit_available() && s_game_cameras[0].zoom == 0 &&
+           !(car_get_flags(0) & (CAR_FLAG_FINISHED | CAR_FLAG_OUT_OF_RACE | CAR_FLAG_NO_INPUT));
+}
+
+f32 camera_cockpit_steer(void) { return s_cx_yoke_steer.position; }
+f32 camera_cockpit_pitch(void) { return s_cx_yoke_pitch.position; }
+
+GXPortCockpitBoost camera_cockpit_boost(void) {
+    return GXPortCockpitBoostEnabled() ? s_cx_boost : (GXPortCockpitBoost){0};
+}
+
+/* Use accepted boosts, including a second plate hit while the first is still active.
+ * The ignition pulse restarts on a hit but the lens and moving streaks stay continuous. */
+static void camera_update_cockpit_boost(u32 flags, f32 speed) {
+    const bool enabled = GXPortCockpitBoostEnabled();
+    const bool boosting = (flags & CAR_FLAG_BOOSTING) != 0;
+    if (!s_cx_cockpit_was_active || !enabled) {
+        s_cx_boost = (GXPortCockpitBoost){0};
+        s_cx_boost_ramp = 0.0f;
+    }
+    if (!enabled || (!boosting && s_cx_boost_ramp == 0.0f)) {
+        return;
+    }
+    const f32 t = boosting ? fminf(1.0f, s_cx_boost_ramp + 1.0f / 7.0f)
+                           : fmaxf(0.0f, s_cx_boost_ramp - 1.0f / 18.0f);
+    s_cx_boost_ramp = t;
+    s_cx_boost.power = t * t * (3.0f - 2.0f * t);
+    if (boosting && (flags & (CAR_FLAG_ACTION_Y | CAR_FLAG_DASH_START))) {
+        s_cx_boost.pulse = 1.0f;
+    } else {
+        s_cx_boost.pulse = fmaxf(0.0f, s_cx_boost.pulse - 1.0f / 22.0f);
+    }
+    if (t > 0.0f) {
+        s_cx_boost.travel += 0.024f + 0.00005f * fminf(1800.0f, fmaxf(0.0f, speed));
+    } else {
+        s_cx_boost = (GXPortCockpitBoost){0};
+    }
+}
+
+/* Critically damp the visible yoke once per simulation tick, independent of HUD redraws.
+ * A step reaches 92% in six ticks (~100 ms). The machine still gets the original input. */
+static void camera_update_yoke_axis(YokeAxis* axis, f32 target) {
+    if (!s_cx_cockpit_was_active) {
+        axis->position = target;
+        axis->velocity = 0.0f;
+        return;
+    }
+
+    const f32 omega = 0.7f;
+    const f32 decay = 0.4965853f; /* exp(-omega) for one tick */
+    f32 offset = axis->position - target;
+    f32 slope = axis->velocity + omega * offset;
+    axis->position = target + (offset + slope) * decay;
+    axis->velocity = (axis->velocity - omega * slope) * decay;
 }
 
 /* Non-zero in CAMERA_MODE_FIX; 0 without a manager and with CAMERA_MGR_FLAG_STATE. Caller: bg_setup_view. */
@@ -2280,6 +2370,9 @@ static void game_camera_init(Camera* cam, f32 aspect) {
     Mtx mtx;
     Vec car_pos;
 
+    if (cam == s_game_cameras) {
+        s_cx_cockpit_was_active = false;
+    }
     cam->kind = CAMERA_KIND_CHASE;
     cam->zoom = 1;
     if (camera_get_view_num() == 1 && replay_is_playing() == 0) {
@@ -2351,6 +2444,7 @@ static void game_camera_init(Camera* cam, f32 aspect) {
 /* @orig main_rel 0x000090E0 */
 static void game_camera_exec(void* arg) {
     Camera* cam = arg;
+    bool cockpit = false;
     CameraZoomKey keys[CAMERA_ZOOM_KEY_NUM];
     Mtx mtx;
     Mtx view;
@@ -2403,6 +2497,9 @@ static void game_camera_exec(void* arg) {
         round = 0;
     }
     game_camera_update_kind(cam);
+    if (s_cx_cockpit_selected && !GXPortCockpitEnabled()) {
+        s_cx_cockpit_selected = false;
+    }
     switch (cam->kind) {
         case CAMERA_KIND_CHASE: {
             f32 t;
@@ -2491,9 +2588,21 @@ static void game_camera_exec(void* arg) {
                     cam->fovy = cam->fovy + rate * (fovy - cam->fovy);
                 }
             }
-            cam->eye_offset.y = cam->eye_offset.y + 0.15 * (height - cam->eye_offset.y);
-            cam->eye_offset.z = cam->eye_offset.z + 0.15 * (distance - cam->eye_offset.z);
-            cam->angle = (s16)(s32)(cam->angle + 0.15 * (angle - cam->angle));
+            cockpit = camera_cockpit_active();
+            if (cockpit) {
+                camera_update_yoke_axis(&s_cx_yoke_steer, car->input_steer);
+                camera_update_yoke_axis(&s_cx_yoke_pitch, car->input_pitch);
+                camera_update_cockpit_boost(flags, speed);
+                /* Sit at the pilot's eye immediately, even after a quick double tap. Aim five degrees
+                 * down to leave track visible above the dashboard, retaining the smoothed hill pitch. */
+                cam->eye_offset.y = height;
+                cam->eye_offset.z = distance;
+                cam->angle = (s16)(angle - 0x38E);
+            } else {
+                cam->eye_offset.y = cam->eye_offset.y + 0.15 * (height - cam->eye_offset.y);
+                cam->eye_offset.z = cam->eye_offset.z + 0.15 * (distance - cam->eye_offset.z);
+                cam->angle = (s16)(s32)(cam->angle + 0.15 * (angle - cam->angle));
+            }
 
             /* the orientation the camera turns toward: the direction the machine moves in (or a clamped
              * version of it while drifting), else the machine's own orientation; plus the yaw of
@@ -2817,6 +2926,12 @@ static void game_camera_exec(void* arg) {
             break;
     }
 
+    if (cam == s_game_cameras && cockpit != s_cx_cockpit_was_active) {
+        s_cx_cockpit_was_active = cockpit;
+        GXPortInterpCut(0);
+        OSReport("CX cockpit %s\n", cockpit ? "entered" : "exited");
+    }
+
     /* a camera that is not finite is put back behind its machine */
     bad = 0;
     print_locate(20, 5);
@@ -3036,10 +3151,20 @@ static void game_camera_update_zoom(Camera* cam) {
             zoom--;
         }
     } else {
-        if (g_pad_control_pressed[player] & PAD_CONTROL_DIR_MINUS) {
+        /* One more Up at the stock seat enters CX. Down returns to that same seat before the
+         * normal chase views. Only row 0 reaches the zoom table, audio, effects and saved mode. */
+        u8 pressed = g_pad_control_pressed[player];
+        if (view == 0 && (s_cx_cockpit_selected || (zoom == 0 && (pressed & PAD_CONTROL_DIR_PLUS))) &&
+            camera_cockpit_available()) {
+            s_cx_cockpit_selected = !(pressed & PAD_CONTROL_DIR_MINUS);
+            cam->prev_zoom = 0;
+            camera_set_zoom(view, 0);
+            return;
+        }
+        if (pressed & PAD_CONTROL_DIR_MINUS) {
             zoom++;
         }
-        if (g_pad_control_pressed[player] & PAD_CONTROL_DIR_PLUS) {
+        if (pressed & PAD_CONTROL_DIR_PLUS) {
             zoom--;
         }
     }

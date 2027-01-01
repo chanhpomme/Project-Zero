@@ -41,6 +41,7 @@
 #include "dolphin/pad.h"
 #include "dolphin/si.h"
 #include "pad/host_gamepads.h"
+#include "pad/nso_rumble.h"
 #include "pad/pad_internal.h"
 #include "port.h"
 
@@ -280,6 +281,10 @@ static Latency run_mode(host::Mode mode) {
   CHECK(within(200, [] { return g_v.rumble_calls.load() > 0 && g_v.rumble_low.load() > 0; }));
   CHECK(g_v.rumble_low.load() == 0xFFFF * 75 / 100 && g_v.rumble_high.load() == 0xFFFF * 75 / 100 / 2);
   CHECK(threaded ? g_v.rumble_thread.load() != me : g_v.rumble_thread.load() == me);
+  pad::set_paused(true);
+  CHECK(within(200, [] { return g_v.rumble_low.load() == 0; }));
+  pad::set_paused(false);
+  CHECK(within(200, [] { return g_v.rumble_low.load() > 0; }));
   PADControlMotor(0, PAD_MOTOR_STOP);
   CHECK(within(200, [] { return g_v.rumble_low.load() == 0 && g_v.rumble_high.load() == 0; }));
 
@@ -326,7 +331,15 @@ static Latency run_mode(host::Mode mode) {
   }
 
   // Unplugged: the port reports no controller; plugged in again: SIProbe sees it, a PADReset brings it back.
+  const auto& original = host::refresh();
+  const auto original_id = g_v.id;
   detach();
+  if (threaded) {
+    // A caller can still be iterating the old list while state() observes a disconnect.
+    GamepadState state;
+    CHECK(within(300, [&] { return !host::state(original_id, state); }));
+    CHECK(original.size() == 1 && original.front().id == original_id && original.front().name == "pad_host test gamepad");
+  }
   CHECK(within(300, [] { return read0().err == PAD_ERR_NO_CONTROLLER; }));
   CHECK(SIProbe(0) == SI_ERROR_NO_RESPONSE);
   CHECK(host::refresh().empty());
@@ -345,6 +358,7 @@ static Latency run_mode(host::Mode mode) {
               l.avg_ms, l.max_ms, l.samples);
   CHECK(l.samples >= 20);
 
+  pad::set_paused(true);  // the next PADInit starts unpaused, even when quitting through the menu
   pad::shutdown();
   CHECK(host::stop());
   CHECK(host::mode() == host::Mode::kOff);
@@ -648,7 +662,59 @@ static void run_own_sdl() {
   CHECK(!SDL_WasInit(SDL_INIT_GAMEPAD));
 }
 
+// GX's steady and alternating motor commands, at 100% and at lower slider settings.
+static void check_gamecube_motor() {
+  using namespace fzgx::port::pad::host;
+  nso::Motor motor;
+  constexpr auto drive = Rumble::drive(100, 250);
+  static_assert(drive.low == UINT16_MAX && drive.high == UINT16_MAX / 2);
+  constexpr Rumble coast{0, 0, 0, Stop::Coast};
+  constexpr Rumble brake{};
+  const auto expect = [&](uint64_t t, int state) {
+    auto packet = motor.next(t, true);
+    CHECK(packet && (*packet)[2] == state);
+  };
+  CHECK(!motor.next(0, true));
+  CHECK(motor.request(drive, 1000));
+  for (int i = 0; i < 32; ++i) {
+    auto frame = motor.next(i * 12, true);
+    CHECK(frame && (*frame)[0] == 0 && (*frame)[1] == (0x50 | (i & 15)));
+    CHECK(frame && (*frame)[2] == 1 && (*frame)[3] == 0 && (*frame)[4] == 0);
+  }
+  CHECK(!motor.request(drive, 1200));  // refresh, same pulse
+  expect(1000, 1);
+  expect(1200, 2);  // watchdog brake
+  CHECK(!motor.active() && !motor.next(1201, true));
+
+  for (Rumble stop : {coast, brake}) {
+    for (int i = 0; i < 15; ++i) {
+      const uint64_t t = i * 1001;
+      motor.request(i % 2 ? stop : drive, t + 15000);
+      expect(t, i % 2 ? (stop.stop == Stop::Brake ? 2 : 0) : 1);
+    }
+    motor.request(coast, 0);
+    CHECK(!motor.next(16000, false));  // Bluetooth queue full
+    expect(16001, 0);
+    CHECK(!motor.next(16002, true));
+    motor.request(brake, 0);
+    expect(16003, 2);  // brake while coasting
+    CHECK(!motor.next(16004, true));
+  }
+  motor.request(Rumble::drive(75, 250), 1000);
+  int on = 0;
+  for (int i = 0; i < 100; ++i) on += motor.next(i, true).value()[2];
+  CHECK(on == 75);
+  motor.request(brake, 0);
+  expect(100, 2);
+  motor.request({1, 0, 250}, 200);
+  expect(101, 1);
+  expect(102, 0);
+  CHECK(!motor.next(200, false));
+  expect(201, 2);
+}
+
 int main() {
+  check_gamecube_motor();
   const fs::path dir = fs::temp_directory_path() / "fzgx_test_pad_host";
   std::error_code ec;
   fs::remove_all(dir, ec);

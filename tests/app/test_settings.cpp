@@ -143,6 +143,57 @@ static void test_defaults_and_round_trip() {
         std::string(api->names[st::kBackendOpenGL]) == "opengl");
 }
 
+static void test_blue_falcon_2026() {
+  const st::Settings original;
+  CHECK(!original.blue_falcon_2026);
+  CHECK(!original.cockpit_view);
+  const auto* camera = st::find_field("fzero_cx", "cockpit_view");
+  CHECK(camera && camera->kind == st::Field::kBool && camera->apply == st::Apply::Live);
+  const auto cockpit = st::from_text("[fzero_cx]\ncockpit_view = 1\n");
+  CHECK(cockpit.cockpit_view && !cockpit.blue_falcon_2026);
+  CHECK(st::from_text(st::to_text(cockpit)).cockpit_view);
+  CHECK(st::restart_needed(original, cockpit).empty());
+  const auto* boost = st::find_field("fzero_cx", "cockpit_boost");
+  CHECK(boost && boost->kind == st::Field::kBool && boost->apply == st::Apply::Live);
+  CHECK(original.cockpit_boost && cockpit.cockpit_boost);
+  auto no_fx = cockpit;
+  no_fx.cockpit_boost = false;
+  const auto restored_cockpit = st::from_text(st::to_text(no_fx));
+  CHECK(restored_cockpit.cockpit_view && !restored_cockpit.cockpit_boost && restored_cockpit.falcon_boost);
+  CHECK(st::restart_needed(cockpit, restored_cockpit).empty());
+  CHECK(original.energy_recharge == st::kRechargeOriginal);
+  CHECK(st::from_text("[fzero_cx]\nenergy_recharge = 0\n").energy_recharge == st::kRechargeOriginal);
+  CHECK(st::from_text("[fzero_cx]\nenergy_recharge = 1\n").energy_recharge == st::kRechargeSweep);
+  for (int mode : {st::kRechargeOriginal, st::kRechargeSweep, st::kRechargeRings, st::kRechargeCombined}) {
+    auto custom = original;
+    custom.energy_recharge = mode;
+    auto restored = st::from_text(st::to_text(custom));
+    CHECK(!restored.blue_falcon_2026 && restored.energy_recharge == mode);
+    CHECK(st::restart_needed(original, restored).empty());
+  }
+  CHECK(!st::from_text("[game]\nwhen_not_in_front = pause\n").blue_falcon_2026);
+  const st::Field* field = st::find_field("fzero_cx", "blue_falcon_2026");
+  CHECK(field && field->kind == st::Field::kBool && field->apply == st::Apply::Restart);
+  const auto upgraded = st::from_text("[fzero_cx]\nblue_falcon_2026 = 1\n");
+  CHECK(upgraded.blue_falcon_2026 && st::from_text(st::to_text(upgraded)).blue_falcon_2026);
+  const auto pending = st::restart_needed(original, upgraded);
+  CHECK(pending.size() == 1 && pending[0] == field);
+  for (const char* key : {"falcon_acceleration", "falcon_boost"}) {
+    const auto* option = st::find_field("fzero_cx", key);
+    CHECK(option && option->kind == st::Field::kBool && option->apply == st::Apply::Live);
+    if (!option || option->kind != st::Field::kBool) continue;
+    CHECK(upgraded.*option->b);
+    auto custom = upgraded;
+    custom.*option->b = false;
+    const auto reloaded = st::from_text(st::to_text(custom));
+    CHECK(reloaded.blue_falcon_2026 && !(reloaded.*option->b));
+    CHECK(st::restart_needed(upgraded, reloaded).empty());
+  }
+  std::vector<std::string> warnings;
+  CHECK(!st::from_text("[fzero_cx]\nblue_falcon_2026 = invalid\n", &warnings).blue_falcon_2026);
+  CHECK(warnings.size() == 1);
+}
+
 static void test_validation() {
   std::vector<std::string> warnings;
   const st::Settings s = st::from_text(
@@ -622,6 +673,7 @@ static void test_v040() {
 
 int main() {
   test_defaults_and_round_trip();
+  test_blue_falcon_2026();
   test_validation();
   test_versions();
   test_restart_and_fields();

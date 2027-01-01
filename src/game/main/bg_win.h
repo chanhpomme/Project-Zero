@@ -218,6 +218,7 @@ void race_msg_set_lap_time(s32 player, u32 time, u8 lap, EventList* list);
 /* Starts the notice of RaceMsg.notice_timer (0xFF: waits until race_msg_draw_screen shows it). */
 void race_msg_start_notice(s32 player, EventList* list);
 void race_msg_draw_final_lap(RaceMsg* msg, s32 player);
+BOOL race_msg_gap(const RaceMsg* msg, u32* gap, BOOL* green);
 void race_msg_draw_gap(RaceMsg* msg);
 void race_msg_draw_screen(s32 player);
 RaceMsg* race_msg_get(s32 player);

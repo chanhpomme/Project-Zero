@@ -882,13 +882,15 @@ void on_hang_capture(int) {
 }
 
 void install_signals() {
-  static bool alt_stack = false;
-  if (!alt_stack) {  // the main thread's handler runs on a stack of its own (a stack overflow leaves none)
-    alt_stack = true;
+  // The main thread needs a stack even after stack overflow. Keep it valid
+  // through exit handlers, without a heap allocation owned only by the OS.
+  alignas(16) static unsigned char alt_stack[256 * 1024];
+  static bool installed = false;
+  if (!installed) {
     stack_t ss{};
-    ss.ss_size = 256 * 1024;
-    ss.ss_sp = std::malloc(ss.ss_size);
-    if (ss.ss_sp) sigaltstack(&ss, nullptr);
+    ss.ss_size = sizeof alt_stack;
+    ss.ss_sp = alt_stack;
+    installed = sigaltstack(&ss, nullptr) == 0;
   }
   struct sigaction sa{};
   sa.sa_sigaction = on_signal;

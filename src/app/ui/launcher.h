@@ -32,7 +32,7 @@ LauncherResult run_launcher(SDL_Window* window, SettingsUi& screen, int test_fra
 // Development: ProjectZero --ui-dump DIR [--ui-script FILE] [--ui-size WxH]. Draws the launcher headless (no window) and
 // writes its pages as PNG files (DIR/launcher_<page>.png), or runs the script: one command per line ('#' comments):
 //   size W H              the UI's size (before the first frame)
-//   page NAME             game, graphics, audio, controls, saves, diagnostics, hotkeys, about
+//   page NAME             game, graphics, audio, controls, saves, fzero_cx, diagnostics, hotkeys, about
 //   frames N              draws N frames
 //   click NAME | click X Y   a mouse click on the widget the UI tagged NAME (ui::tag) or at X, Y (a widget of the
 //                         page outside its visible part: the page scrolls to it first)
@@ -45,7 +45,7 @@ LauncherResult run_launcher(SDL_Window* window, SettingsUi& screen, int test_fra
 //   expect-capturing 0|1  whether a "press a key" capture is waiting
 //   wait-idle [N]         draws frames until the extraction (or the restore walk) has finished (at most N frames)
 //   expect-ready 0|1      whether the data folder holds the extracted game data
-//   expect-restart 0|1    whether the screen offers Restart now (in-game menu) / a changed graphics API waits for
+//   expect-restart 0|1    whether the screen offers Restart now (in-game menu) / a changed setting waits for
 //                         Start game (launcher)
 //   expect-backend NAME   the Graphics page's choice of the graphics API: vulkan or opengl
 //   expect-api NAME       the graphics API the renderer runs now: Vulkan or OpenGL (render::backend_name)

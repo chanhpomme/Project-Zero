@@ -216,7 +216,8 @@ void car_marker_draw(void) {
     dist = s_car_marker_chaser_dist[screen];
     chaser = s_car_marker_chaser[screen];
     self = camera_get_target(screen);
-    if (camera_is_chase_view(screen) == 0) {
+    /* The CX windscreen has its own proximity lights in place of plates and the rear arrow. */
+    if (camera_is_chase_view(screen) == 0 || camera_cockpit_active()) {
         return;
     }
     car_marker_draw_plates();

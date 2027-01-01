@@ -1278,6 +1278,63 @@ void GXPortPassEnd(void);
  * the game's RGBA6 pixel format). */
 GXBool GXPortCopyToMemory(void* dest, u32 size);
 
+/* The optional F-ZERO CX machine. The body uses GX_PNMTX0, the wheel uses the game's local part matrix. */
+GXBool GXPortBlueFalconReady(void);
+GXBool GXPortBlueFalconUsesExhaust(GXBool boosting);
+typedef struct GXPortReactor {
+    f32 power, boost, fade;
+    u32 frame;
+} GXPortReactor;
+void GXPortDrawBlueFalcon(const Mtx steering, u8 variant, f32 alpha, GXColor mul, GXColor add, GXPortReactor reactor);
+void GXPortDrawBlueFalconExhaust(const Mtx body, f32 alpha, GXBool right, GXPortReactor reactor);
+
+GXBool GXPortRechargeSweep(void);
+GXBool GXPortRechargeRings(void);
+typedef enum GXPortRechargeLayer {
+    GX_PORT_RECHARGE_NONE,
+    GX_PORT_RECHARGE_GLOW,
+    GX_PORT_RECHARGE_ORBIT,
+    GX_PORT_RECHARGE_SPARK
+} GXPortRechargeLayer;
+void GXPortRechargeParticle(GXPortRechargeLayer layer);
+/* Scope the recharge sweep to a machine draw. A zero fade restores ordinary shading. */
+void GXPortRecharge(u8 phase, u8 fade);
+
+/* CX pilot's view. The renderer only consumes a snapshot, never game objects or input state. */
+int GXPortCockpitEnabled(void);
+int GXPortCockpitBoostEnabled(void);
+typedef struct GXPortCourseSegment {
+    float x0, z0, x1, z1;
+} GXPortCourseSegment;
+typedef struct GXPortCockpitRacer {
+    float x, z;
+} GXPortCockpitRacer;
+typedef struct GXPortCockpitBoost {
+    float power;  /* 0..1, eased in and out with the road FOV */
+    float pulse;  /* falls from 1 to 0 on each boost or plate strike */
+    float travel; /* speed streak cycles since ignition */
+} GXPortCockpitBoost;
+typedef struct GXPortCockpit {
+    float speed, energy, steer, pitch, strafe, accel, brake;
+    float paddle_left, paddle_right;
+    int lap, laps, rank, racers, minutes, seconds, millis;
+    int lap_minutes, lap_seconds, lap_millis, last_lap, gap_sign;
+    int boost_unlocked, boost_ready, boosting, dash, pit, side_attack, spin_attack;
+    GXPortCockpitBoost boost_fx;
+    float aspect;
+    int variant;
+    int nearby_left, nearby_right, segment_count;
+    float player_x, player_z, forward_x, forward_z;
+    float light_dir[3]; /* toward the venue key, in machine space */
+    GXColor key_light, course_light;
+    u16 heading, light_phase; /* one turn = 65536 */
+    s16 roll;
+    int map_racer_count;
+    GXPortCockpitRacer racers_on_map[30];
+    const GXPortCourseSegment* segments;
+} GXPortCockpit;
+void GXPortDrawCockpit(const GXPortCockpit* panel);
+
 DOLPHIN_EXTERN_C_END
 
 #endif

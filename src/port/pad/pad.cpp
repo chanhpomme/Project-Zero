@@ -28,7 +28,7 @@ namespace fzgx::port::pad {
 
 namespace {
 
-constexpr uint32_t kRumbleDurationMs = 250;  // SDL rumble length; refreshed while the motor runs
+constexpr uint16_t kRumbleDurationMs = 250;  // Failsafe if the game stops refreshing a running motor.
 constexpr uint64_t kRumbleRefreshMs = 100;
 
 struct PortState {
@@ -85,7 +85,7 @@ void load_settings_file() {
   log("pad: controller ports: %s\n", ports.c_str());
 }
 
-void refresh_devices() {
+void refresh_devices(bool settings_changed = false) {
   if (!g_sdl) {
     std::fill(std::begin(g_assigned), std::end(g_assigned), 0u);
     return;
@@ -94,6 +94,7 @@ void refresh_devices() {
   // this thread, inside the stall catcher's marker "gamepad check (SDL)" (docs/DIAGNOSTICS.md "Stalls").
   uint64_t generation = 0;
   const std::vector<host::Gamepad>& list = host::refresh(&generation);
+  if (!settings_changed && generation == g_pads_generation) return;
   if (generation != g_pads_generation) {
     g_pads_generation = generation;
     for (auto it = g_pads.begin(); it != g_pads.end();) {
@@ -181,23 +182,19 @@ PADStatus sample(int port) {
   return raw;
 }
 
-void apply_motor(int port, bool refresh_only) {
+void apply_motor(int port, bool refresh_only, host::Stop stop = host::Stop::Brake) {
   PortState& st = g_port[port];
   const OpenPad* op = pad_of(port);
   if (!op || !op->rumble || st.injected) return;
   const PortSettings& p = g_settings.port[port];
   const bool on = st.motor == PAD_MOTOR_RUMBLE && p.rumble && p.rumble_strength > 0 && !g_paused;
-  const uint64_t t = SDL_GetTicks();
   if (on) {
+    const uint64_t t = SDL_GetTicks();
     if (refresh_only && t - st.rumble_issued_ms < kRumbleRefreshMs) return;
-    // The GameCube motor is either on or off; both host motors run at the chosen strength (the
-    // high-frequency one at half, which feels closer to the controller's single motor).
-    // (the input thread carries the request out; direct: SDL_RumbleGamepad here, inside a stall marker)
-    const auto low = static_cast<uint16_t>(0xFFFF * p.rumble_strength / 100);
-    host::rumble(g_assigned[port], low, static_cast<uint16_t>(low / 2), kRumbleDurationMs);
+    host::rumble(g_assigned[port], host::Rumble::drive(p.rumble_strength, kRumbleDurationMs));
     st.rumble_issued_ms = t;
   } else if (!refresh_only) {
-    host::rumble(g_assigned[port], 0, 0, 0);
+    host::rumble(g_assigned[port], {0, 0, 0, stop});
   }
 }
 
@@ -241,7 +238,7 @@ const Settings& settings() { return g_settings; }
 
 void reload_settings() {
   load_settings_file();
-  refresh_devices();
+  refresh_devices(true);
 }
 
 void set_paused(bool paused, bool mask_held) {
@@ -251,9 +248,10 @@ void set_paused(bool paused, bool mask_held) {
   for (int port = 0; port < PAD_MAX_CONTROLLERS; port++) {
     PortState& st = g_port[port];
     if (paused) {
-      apply_motor(port, false);  // off now; the game's command (st.motor) runs again at the resume
+      apply_motor(port, false);
       continue;
     }
+    if (st.motor == PAD_MOTOR_RUMBLE) apply_motor(port, false);
     st.held_at_resume = 0;
     if (!mask_held || st.injected || !present(port)) continue;
     const PADStatus keep = st.last_raw;  // last_input() keeps what the game read
@@ -285,6 +283,7 @@ void shutdown() {
     if (host::stop()) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
   }
   g_sdl = g_own_sdl = g_keyboard = false;
+  g_paused = false;
   g_analog_mode = PAD_MODE_3;
   g_initialized = false;
 }
@@ -371,7 +370,7 @@ void PADControlMotor(s32 chan, u32 command) {
   if (chan < 0 || chan >= PAD_MAX_CONTROLLERS) return;
   if (command > PAD_MOTOR_STOP_HARD) command = PAD_MOTOR_STOP;
   g_port[chan].motor = command;
-  apply_motor(chan, false);
+  apply_motor(chan, false, command == PAD_MOTOR_STOP ? host::Stop::Coast : host::Stop::Brake);
 }
 
 void PADControlAllMotors(const u32* commandArray) {

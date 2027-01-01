@@ -26,6 +26,53 @@ click hotkeys.menu
 expect-capturing 1
 key F2
 dump hotkeys_changed
+# F-ZERO CX replaces the model at launch. Check both choices in the saved file.
+click page.fzero_cx
+expect-page fzero_cx
+expect-restart 0
+# Both the camera and recharge options work with the original machines.
+click fzero_cx.cockpit_view
+dump cockpit_boost
+click fzero_cx.cockpit_boost
+click fzero_cx.energy_recharge
+click fzero_cx.energy_recharge.combined
+expect-restart 0
+save
+expect-file settings.ini cockpit_view = 1
+expect-file settings.ini cockpit_boost = 0
+expect-file settings.ini energy_recharge = combined
+click fzero_cx.cockpit_boost
+click fzero_cx.cockpit_view
+click fzero_cx.energy_recharge
+click fzero_cx.energy_recharge.rings
+save
+expect-file settings.ini cockpit_view = 0
+expect-file settings.ini cockpit_boost = 1
+expect-file settings.ini energy_recharge = rings
+click fzero_cx.energy_recharge
+click fzero_cx.energy_recharge.sweep
+save
+expect-file settings.ini energy_recharge = sweep
+click fzero_cx.energy_recharge
+click fzero_cx.energy_recharge.original
+click fzero_cx.blue_falcon_2026
+expect-restart 1
+dump blue_falcon_2026
+save
+expect-file settings.ini [fzero_cx]
+expect-file settings.ini blue_falcon_2026 = 1
+expect-file settings.ini energy_recharge = original
+click fzero_cx.falcon_boost
+save
+expect-file settings.ini falcon_acceleration = 1
+expect-file settings.ini falcon_boost = 0
+click fzero_cx.falcon_acceleration
+click fzero_cx.falcon_boost
+click fzero_cx.blue_falcon_2026
+expect-restart 0
+save
+expect-file settings.ini falcon_acceleration = 0
+expect-file settings.ini falcon_boost = 1
 page audio
 page graphics
 # the graphics API: OpenGL is a normal choice (the launcher runs on Vulkan: it applies at Start game), Vulkan
@@ -60,6 +107,7 @@ expect-file input.ini a.key = F5
 expect-file input.ini b.key2 = none
 expect-file input.ini a.key2 = none
 expect-file settings.ini menu = F2
+expect-file settings.ini blue_falcon_2026 = 0
 expect-file settings.ini [graphics]
 expect-file settings.ini aspect_ratio = 21:9
 expect-file settings.ini hud_position = edges

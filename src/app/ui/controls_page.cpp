@@ -98,7 +98,7 @@ void SettingsUi::refresh_gamepads() {
 
 void SettingsUi::close_gamepads() {
   if (rumble_until_ms_)  // the rumble test's motors off
-    for (auto& [id, g] : pads_) pad::host::rumble(id, 0, 0, 0);
+    for (auto& [id, g] : pads_) pad::host::rumble(id, {});
   pads_.clear();
 }
 
@@ -295,6 +295,8 @@ void SettingsUi::controls_port(int port) {
   const float view_w = 320.0f * S();
   ImGui::BeginChild("##portsettings",
                     ImVec2(ImGui::GetContentRegionAvail().x - view_w - ImGui::GetStyle().ItemSpacing.x, 0));
+  // Keep the gamepad selector and the rumble Test button reachable in narrow windows.
+  const bool narrow = ImGui::GetContentRegionAvail().x < 500.0f * S();
   ImGui::Checkbox("Plugged in", &p.enabled);
   tag("controls.enabled");
   ui::item_tooltip("Off: the console sees no controller in this port.");
@@ -303,14 +305,14 @@ void SettingsUi::controls_port(int port) {
   ImGui::Checkbox("Keyboard", &p.keyboard);
   tag("controls.keyboard");
   ui::item_tooltip("The keyboard plays on this controller (by default controller 1).");
-  ImGui::SameLine(0, 30.0f * S());
+  if (!narrow) ImGui::SameLine(0, 30.0f * S());
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted("Gamepad");
   ImGui::SameLine();
   {
     // "auto", "none", a connected pad's key, or a remembered key of a pad that is not connected
     auto label_of = [&](const std::string& key) -> std::string {
-      if (key.empty() || key == "auto") return "Automatic (the next free gamepad)";
+      if (key.empty() || key == "auto") return "Automatic";
       if (key == "none") return "None";
       for (const auto& [id, g] : pads_)
         if (g.key == key) return g.name;
@@ -333,7 +335,7 @@ void SettingsUi::controls_port(int port) {
       p.gamepad != "auto" && p.gamepad != "none" && !p.gamepad.empty() &&
       std::none_of(pads_.begin(), pads_.end(), [&](const auto& e) { return e.second.key == p.gamepad; });
   if (const Gamepad* g = port_gamepad(port)) {
-    ImGui::TextColored(kGood, "Gamepad now: %s", g->name.c_str());
+    ImGui::TextColored(kGood, narrow ? "Using %s" : "Gamepad now: %s", g->name.c_str());
   } else if (chosen_missing && !app_.older_gamepads && pad::host::directinput_device(p.gamepad)) {
     ImGui::PushStyleColor(ImGuiCol_Text, kWarn);
     ImGui::TextWrapped(
@@ -346,22 +348,20 @@ void SettingsUi::controls_port(int port) {
                                : "No gamepad found? Older gamepads need 'Older gamepads (DirectInput)' (above).");
   }
 
-  if (ImGui::BeginTable("##tuning", 2, ImGuiTableFlags_SizingStretchSame)) {
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
+  if (ImGui::BeginTable("##tuning", narrow ? 1 : 2, ImGuiTableFlags_SizingStretchSame)) {
+    ImGui::TableNextColumn();
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::SliderInt("##deadzone", &p.deadzone, 0, 90, "Stick dead zone %d %%");
     ui::item_tooltip("Stick movements smaller than this are ignored (worn sticks drift).");
-    ImGui::TableSetColumnIndex(1);
+    ImGui::TableNextColumn();
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::SliderInt("##kbstick", &p.keyboard_stick, 0, 100, "Stick keys move it %d %%");
     ui::item_tooltip("How far a key of the control stick tilts it.");
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
+    ImGui::TableNextColumn();
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::SliderInt("##click", &p.trigger_click, 1, 100, "L / R click at %d %%");
     ui::item_tooltip("How far an analog trigger travels before L or R clicks (the console's digital press).");
-    ImGui::TableSetColumnIndex(1);
+    ImGui::TableNextColumn();
     ImGui::Checkbox("Rumble", &p.rumble);
     ImGui::SameLine();
     ImGui::BeginDisabled(!p.rumble);
@@ -371,10 +371,11 @@ void SettingsUi::controls_port(int port) {
     const Gamepad* g = port_gamepad(port);
     ImGui::BeginDisabled(!g || !g->rumble);
     if (ImGui::Button("Test", ImVec2(-FLT_MIN, 0)) && g) {
-      const auto low = (Uint16)(0xFFFF * p.rumble_strength / 100);
-      pad::host::rumble(g->id, low, (Uint16)(low / 2), 600);
-      rumble_until_ms_ = SDL_GetTicks() + 600;
+      const auto test = pad::host::Rumble::drive(p.rumble_strength, 600);
+      pad::host::rumble(g->id, test);
+      rumble_until_ms_ = SDL_GetTicks() + test.duration_ms;
     }
+    tag("controls.rumble_test");
     ImGui::EndDisabled();
     ImGui::EndDisabled();
     ImGui::EndTable();

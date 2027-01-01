@@ -17,6 +17,7 @@
 #include "diag_util.h"
 #include "extract.h"
 #include "fps_counter.h"
+#include "fzero_cx.h"
 #include "licenses_table.h"
 #include "render.h"
 #include "stall.h"
@@ -43,10 +44,10 @@ const ImVec4 kWarn(1.00f, 0.75f, 0.30f, 1.0f);
 const ImVec4 kBad(1.00f, 0.42f, 0.38f, 1.0f);
 const ImVec4 kAccent(1.00f, 0.55f, 0.12f, 1.0f);
 
-constexpr const char* kPageTitles[] = {"Game",  "Graphics",    "Audio",   "Controls",
-                                       "Saves", "Diagnostics", "Hotkeys", "About"};
-constexpr const char* kPageNames[] = {"game",  "graphics",    "audio",   "controls",
-                                      "saves", "diagnostics", "hotkeys", "about"};
+constexpr const char* kPageTitles[] = {"Game",      "Graphics",    "Audio",   "Controls", "Saves",
+                                       "F-ZERO CX", "Diagnostics", "Hotkeys", "About"};
+constexpr const char* kPageNames[] = {"game",     "graphics",    "audio",   "controls", "saves",
+                                      "fzero_cx", "diagnostics", "hotkeys", "about"};
 
 // the bottom bar: its checkbox, and its buttons' widths at scale 1
 constexpr const char* kShowLauncher = "Show this launcher at start";
@@ -162,6 +163,9 @@ SettingsUi::SettingsUi(const Env& env, const Settings& app, const pad::Settings&
       app_opened_(app),
       pad_opened_(pad),
       slots_opened_(slots) {
+  std::error_code ec;
+  blue_falcon_available_ = fs::is_regular_file(cx_asset_dir() / "blue-falcon.cx", ec);
+  cockpit_available_ = fs::is_regular_file(cx_asset_dir() / "cockpit.cx", ec);
   refresh_gamepads();
   if (!data_ready()) page_ = Page::Game;
 }
@@ -396,6 +400,9 @@ void SettingsUi::draw() {
       break;
     case Page::Saves:
       page_saves();
+      break;
+    case Page::FZeroCx:
+      page_fzero_cx();
       break;
     case Page::Diagnostics:
       page_diagnostics();
@@ -1445,6 +1452,103 @@ void SettingsUi::start_import(const std::vector<std::string>& files) {
   if (!restore_) set_status(std::string("Could not start the import: ") + SDL_GetError(), true);
 }
 
+// ---- F-ZERO CX -----------------------------------------------------------------------------------------------------
+
+void SettingsUi::page_fzero_cx() {
+  static const fs::path preview_path = cx_asset_dir() / "preview.rgba";
+  ImTextureData* preview = rgba_image(preview_path, 640, 352);
+  ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(16.0f * S(), ImGui::GetStyle().CellPadding.y));
+  const bool columns = ImGui::GetContentRegionAvail().x >= 850.0f * S() &&
+                       ImGui::BeginTable("##falcon", 2, ImGuiTableFlags_SizingStretchSame);
+  ImGui::PopStyleVar();
+  if (columns) ImGui::TableNextColumn();
+  ImGui::SeparatorText("Machine");
+  ImGui::Checkbox("Blue Falcon 2026", &app_.blue_falcon_2026);
+  tag("fzero_cx.blue_falcon_2026");
+  restart_note("fzero_cx", "blue_falcon_2026");
+  hint("Detailed bodywork, race-worn paint and reactor lights that respond to thrust.");
+  if (!blue_falcon_available_) {
+    ImGui::PushStyleColor(ImGuiCol_Text, kWarn);
+    ImGui::TextWrapped("The game will use the original Blue Falcon until fzero-cx/blue-falcon.cx is installed.");
+    ImGui::PopStyleColor();
+  }
+  auto draw_preview = [&] {
+    if (!preview) return;
+    ImGui::Spacing();
+    const float ratio = float(preview->Width) / preview->Height;
+    const float w = W(640.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ImageRounding, ImGui::GetStyle().ChildRounding);
+    ImGui::Image(preview->GetTexRef(), ImVec2(w, w / ratio));
+    ImGui::PopStyleVar();
+  };
+  if (columns) draw_preview();
+  ImGui::Spacing();
+  hint(app_.blue_falcon_2026 ? "Uncheck Blue Falcon 2026 to restore the original GX model and exhaust."
+                             : "Enable Blue Falcon 2026 to adjust its appearance.");
+  if (columns) ImGui::TableNextColumn();
+
+  const Settings before = app_;
+  bool changed = false;
+  ImGui::SeparatorText("Reactor effects");
+  hint("Uncheck either effect to use the original GX exhaust with the 2026 model.");
+  ImGui::Spacing();
+  ImGui::BeginDisabled(!app_.blue_falcon_2026);
+  changed |= ImGui::Checkbox("Acceleration", &app_.falcon_acceleration);
+  tag("fzero_cx.falcon_acceleration");
+  hint("Four plasma jets blend into twin halos as you accelerate.");
+  ImGui::Spacing();
+  changed |= ImGui::Checkbox("Boost (Y)", &app_.falcon_boost);
+  tag("fzero_cx.falcon_boost");
+  hint("Bright white halos flare into the original green-white GX trail.");
+  ImGui::EndDisabled();
+  ImGui::Spacing();
+  ImGui::SeparatorText("Track effects");
+  static const char* labels[] = {"Original GX", "Sweep", "Rings", "Sweep + rings"};
+  static const char* descriptions[] = {"Use the original GX recharge effect.",
+                                       "Sweep orange light from nose to tail.",
+                                       "Wrap the machine in orbiting orange rings.",
+                                       "Combine the sweep with softer orange rings."};
+  ImGui::TextUnformatted("Energy recharge");
+  ImGui::SetNextItemWidth(W(320));
+  const bool open = ImGui::BeginCombo("##energy_recharge", labels[app_.energy_recharge]);
+  tag("fzero_cx.energy_recharge");
+  if (open) {
+    const auto* field = settings::find_field("fzero_cx", "energy_recharge");
+    for (int i = 0; i < field->name_count; ++i) {
+      const bool selected = i == app_.energy_recharge;
+      if (ImGui::Selectable(labels[i], selected)) {
+        app_.energy_recharge = i;
+        changed = true;
+      }
+      tag((std::string("fzero_cx.energy_recharge.") + field->names[i]).c_str());
+      if (selected) ImGui::SetItemDefaultFocus();
+    }
+    ImGui::EndCombo();
+  }
+  hint(descriptions[app_.energy_recharge]);
+  ImGui::Spacing();
+  ImGui::SeparatorText("Camera");
+  changed |= ImGui::Checkbox("Cockpit view", &app_.cockpit_view);
+  tag("fzero_cx.cockpit_view");
+  const float gap = 24.0f * S();
+  const float boost_width = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
+                            ImGui::CalcTextSize("Boost effects").x;
+  if (ImGui::GetContentRegionAvail().x >= ImGui::GetItemRectSize().x + gap + boost_width) ImGui::SameLine(0, gap);
+  ImGui::BeginDisabled(!app_.cockpit_view);
+  changed |= ImGui::Checkbox("Boost effects", &app_.cockpit_boost);
+  tag("fzero_cx.cockpit_boost");
+  ImGui::EndDisabled();
+  hint(cockpit_available_ ? "In solo races, press D-pad Up past first person to enter. Press Down to leave."
+                          : "Install fzero-cx/cockpit.cx to use the cockpit camera.");
+  if (app_.cockpit_view) hint("Y and boost pads send light past the canopy and widen the view slightly.");
+  if (changed) live_changed(before);
+  if (columns) {
+    ImGui::EndTable();
+  } else {
+    draw_preview();
+  }
+}
+
 // ---- Diagnostics
 // ---------------------------------------------------------------------------------------------------------
 
@@ -1805,7 +1909,15 @@ void apply_picture_options(const Settings& s) {
   render::set_console_colour(s.console_colour == settings::kConsoleColourOn ? 1 : 0);
 }
 
+void apply_cx_options(const Settings& s) {
+  render::set_cockpit_view(s.cockpit_view, fzgx::cx_asset_dir() / "cockpit.cx", s.cockpit_boost);
+  render::set_blue_falcon_options({.acceleration = s.falcon_acceleration, .boost = s.falcon_boost});
+  render::set_energy_recharge(s.energy_recharge == settings::kRechargeSweep || s.energy_recharge == settings::kRechargeCombined,
+                              s.energy_recharge == settings::kRechargeRings || s.energy_recharge == settings::kRechargeCombined);
+}
+
 void apply_live(SDL_Window* window, const Settings& b, const Settings& a) {
+  apply_cx_options(a);
   if (window && window_fields_differ(b, a)) apply_window(window, a);
   if (b.vsync != a.vsync) render::set_vsync(a.vsync);
   if (b.internal_scale != a.internal_scale) render::set_internal_scale(a.internal_scale);

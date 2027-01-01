@@ -6,9 +6,9 @@
 //   joysticks and gamepads: SDL's device detection and gamepad update (SDL_UpdateJoysticks; on Windows, after a device
 //   change, DirectInput asks every HID device for its name, which took 150 ms to over 1 s on a player's PC), opening
 //   and closing gamepads as they come and go, reading their buttons and axes up to 1000 times a second (800-960
-//   measured with a gamepad open) into a snapshot, and the rumble requests. Everybody else (the game thread's PADRead,
-//   the in-game menu's gamepad combination, the settings screens and their gamepad navigation) reads the snapshot (a
-//   few atomic loads: no lock, no SDL call) and queues rumble requests, so a slow detection never holds up the game or
+//   measured with a gamepad open) into a snapshot, and SDL rumble requests. Other threads read the snapshot with
+//   atomic loads. They take a short lock to acquire a new device list only when its generation changes. The input
+//   thread never holds this lock across an SDL call, so a slow detection never holds up the game or
 //   the menus. SDL's own gamepad update inside the event pump is switched off (SDL_HINT_AUTO_UPDATE_JOYSTICKS = 0), so
 //   SDL_PollEvent no longer runs the detection either; SDL's gamepad events (button presses, a pad added or removed)
 //   still reach the event queue: the input thread's updates push them. The main thread (which initialised SDL) only
@@ -16,7 +16,8 @@
 //   (DirectInput)" changes (set_directinput, with the input thread stopped meanwhile).
 // - Direct (development: FZGX_INPUT_THREAD=0, the way it worked before 0.2.1, kept for comparisons): every call is
 //   made on the calling thread - SDL updates the gamepads inside SDL_PollEvent, refresh() opens and closes them,
-//   state() and button() ask SDL, rumble() calls SDL_RumbleGamepad.
+//   state() and button() ask SDL, rumble() calls SDL_RumbleGamepad for SDL motors.
+// In both modes the wireless NSO GameCube motor uses its own serial Bluetooth queue on macOS.
 //
 // A gamepad's id: SDL's id of its connection (SDL_JoystickID, unique per connection, never reused). When SDL's
 // gamepads start again (set_directinput) SDL gives every gamepad a new id; the gamepads found again keep the id they
@@ -46,6 +47,7 @@
 #include <vector>
 
 #include "pad_internal.h"
+#include "rumble.h"
 
 namespace fzgx::port::pad::host {
 
@@ -61,6 +63,7 @@ struct Gamepad {
   std::string path;    // the device's path on the system (SDL_GetGamepadPath; "" when SDL knows none, e.g. virtual)
   std::string serial;  // its serial number (SDL_GetGamepadSerial; "" when it reports none)
   bool rumble = false;
+  bool nso_motor = false;  // the S2UDP input bridge needs separate GameCube Bluetooth output
 };
 
 // "Older gamepads (DirectInput)" (settings.ini [controls] older_gamepads, docs/INPUT_AND_SAVES.md "Older gamepads"):
@@ -132,9 +135,9 @@ uint32_t listed_id(uint32_t which);
 bool state(uint32_t id, GamepadState& out);
 // One button (SDL_GamepadButton numbering) of the gamepad; false when it is not connected.
 bool button(uint32_t id, int button);
-// Rumble as SDL_RumbleGamepad (0, 0: off). The input thread carries it out within about a millisecond; the last
-// request wins.
-void rumble(uint32_t id, uint16_t low, uint16_t high, uint32_t duration_ms);
+// The Bluetooth GameCube motor has its own queue. SDL devices take the latest
+// request on the next input update, usually within a millisecond.
+void rumble(uint32_t id, Rumble request);
 
 // PADRead (the game thread) read the gamepads now: the watch of "the controls stood still" (above) knows the game ran
 // on, and logs at once when the input thread's update has not ended for 5 s.

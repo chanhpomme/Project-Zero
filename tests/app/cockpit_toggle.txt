@@ -1,0 +1,6 @@
+# Toggle the camera live, leaving the stock exterior in place.
+page fzero_cx
+click fzero_cx.cockpit_view
+expect-restart 0
+save
+close

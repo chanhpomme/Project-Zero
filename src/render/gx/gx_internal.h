@@ -192,6 +192,9 @@ class StageScope {
 
 // Flushes the pending batch of draws (call before every state change that affects drawing).
 void flush();
+void submit_draw(Backend* be, DrawCall& dc);
+void release_blue_falcon();
+void draw_cockpit_model(const GXPortCockpit& panel, VertexUniforms& vu);
 inline void vu_changed() { flush(); g.vu_version++; }
 inline void pu_changed() { flush(); g.pu_version++; }
 inline void raster_changed() { flush(); }

@@ -68,11 +68,68 @@ machine is on the course (`car_course_update`), the ranking (`car_rank_update`),
   record of the machine's .fmi data (`burner_create_car`; ghost.c uses it for the ghosts' machines too). game.c adds
   the events "Burner" (`burner_update_all`) and "BurnerDisp" (`burner_draw_all`) with the models: the flames follow
   their machine, glow up while it boosts or flashes, and are drawn through the ordering table.
+  The F-ZERO CX page groups changes by what players see. Use GX as the reference for size, motion, timing and
+  colour. Compare the same camera and race frames with each effect switched on and off.
+  The 2026 Blue Falcon can use GX or CX exhaust independently for acceleration and boost. With CX exhaust,
+  each burner draws two depth-tested plasma jets after the road shadows.
+  A shared white halo over each pair brightens toward the chase camera and fades from side views.
+  During boost the halos widen to a green-white glow and the original moving particles form a broad wake around
+  the jets. The four core lights and exhaust share the same burner power, flash, boost and simulation frame.
+  Trail history and random draws continue between boosts so other effects keep their timing.
 - `main/car_marker.c`: the markers of the race screens, added by game.c outside the title and replay modes (events
   "Check" and "CheckDisp"): an arrow at the bottom of a screen pointing at the nearest machine behind (the "chaser"),
   plates over the other players' machines and - when ranks are shown (in the story mode only with
   `g_race_mode.show_ranks`) - over the first three, and the ghosts' names. The winning module draws plates with
   `car_marker_draw_plate`.
+
+## F-ZERO CX cockpit
+
+Enable **F-ZERO CX → Camera → Cockpit view** in the launcher or in-game menu. In a solo race press D-pad Up
+once beyond GX's first-person view. Down returns to that view. With the default starting camera, two taps of
+Up enter the cockpit. The usual camera assignments still apply if the player remapped them.
+
+The option uses the AX-style Blue Falcon interior for every machine. The exterior model choice stays independent.
+The installed `cockpit.cx` supplies the windscreen, instrument panel and steering assembly.
+The windscreen follows the shallow arch and two side folds of the Blue Falcon's exterior glass.
+The roof frame sits above the driver's forward view.
+Without that file, the camera cycle stays unchanged. Story, split screen, cinematic cameras and replays keep
+the original views. The cockpit selection lasts through rescues and retries within the race.
+
+**F-ZERO CX → Camera → Boost effects** controls the cockpit lighting, speed streaks and extra
+field of view together. Each successful Y boost or dash plate sends a pulse from the wheel to
+the dashboard. The road widens by up to 5.5% over seven ticks and returns over eighteen ticks
+after boost ends. The instruments stay fixed. Turning the option off keeps GX's normal boost zoom.
+
+- `main/camera.c` keeps a separate selection bit on the existing seat camera. GX sees its regular zoom
+  index for effects, audio and memory card data. Camera transitions signal a cut to frame interpolation.
+- `main/enemy_ctrl.c` reads the driver's controls and race data and traces the loaded course checkpoints.
+  The dashboard replaces the regular race HUD and portrait. Countdown, wrong-way and finish notices still
+  use the game's message system.
+- The [cockpit GLB](../BUILDING.md#optional-f-zero-cx-model) has five draw batches. The renderer
+  blends the windscreen over the track first, keeping the instruments clear. The dashboard
+  stays fixed. The AX wheel rotates up to 21 degrees around the steering shaft.
+  Push the stick forward to move the wheel down and toward the dash. Pull back to bring it
+  toward the driver. Pitch moves the wheel up to 20 mm fore and aft and tilts it up to 9 degrees.
+  Both axes ease back to centre at the simulation rate. The machine receives the original input.
+  Each yellow paddle travels up to 17 degrees around its own pin on the rotating wheel. Travel
+  follows the machine's left and right strafe commands. Squeezing both triggers pulls both paddles.
+- The driver's spin attack uses GX's first-person trail. The cockpit projects the low part of
+  the arc just above the dashboard so it remains visible through the windscreen.
+- The shader computes the reflections for each frame using the venue light and vehicle orientation.
+  Highlights on the console and wheel also follow distance along the course. The carbon weave and rubber grain
+  stay attached to the surfaces as they move.
+- The left screen shows position, lap, elapsed time and current lap time. It briefly shows the
+  completed lap and gap at the finish line. The centre screen shows speed. The right screen traces
+  course checkpoints and shows rival positions in white and the driver's direction in yellow.
+- The fixed bar above the left screen shows remaining energy, with marks at 25%, 50% and 75%.
+  Its bright edge moves right as the machine recharges. The bar and the seven lamps to the left
+  of the hub stay rainbow once boost unlocks, including while coasting or cooling down.
+  Before that, they are red except during a boost from a dash plate.
+  Both blue boost buttons light up when boost is available or
+  in use. The right arc illuminates from bottom to top in 200 km/h increments up to 1,400 km/h.
+
+The `app_cockpit_view` scenario exercises the live option and camera transitions on Split Oval when the
+CX model is packaged. It uses a separate test save.
 
 ## Steering wheels (main.dol)
 

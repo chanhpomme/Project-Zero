@@ -19,6 +19,9 @@ struct SelMachineModel; /* main/archive.h */
 struct SelMachineDisp;  /* main/archive.h */
 struct CustomMachine;   /* main/archive.h */
 
+/* Maximum number of machines of a race (car_models_create). */
+#define CAR_RACER_MAX 30
+
 /* A view rendered into a texture: set up by car_view_init (with its width and height), its texture
  * buffer allocated by car_view_alloc_tex and freed by car_view_free_tex; car_view_render draws it
  * (car_view_render_sprite also hands the texture to a sprite). */
@@ -1302,6 +1305,7 @@ u8 car_get_ko_count(s32 index);
 f32 car_get_alpha(Car* car);
 void car_set_glow_color(Car* car);
 void car_flash_timers_clear(void);
+int car_port_uses_cx(const struct SelMachineModel* model);
 void car_model_draw(struct SelMachineModel* model, s8 slot, struct SelMachineModel* src, s16 posed, u8 color,
                     f32 alpha);
 void car_model_draw_body(struct SelMachineModel* model, s8 slot, f32 alpha);

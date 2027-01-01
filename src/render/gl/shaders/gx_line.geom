@@ -17,12 +17,14 @@ in Varyings {
   vec4 v_c0;
   vec4 v_c1;
   vec3 v_tc[8];
+  vec4 v_charge;
 } vin[];
 
 out Varyings {
   vec4 v_c0;
   vec4 v_c1;
   vec3 v_tc[8];
+  vec4 v_charge;
 };
 
 uniform vec4 u_line;  // x: line width, yz: viewport width, height (all in EFB pixels)
@@ -41,10 +43,12 @@ float near_distance(vec4 p) {
 void emit(int i, float t, bool moved, vec4 p, vec2 off) {
   gl_Position = vec4(p.xy + off * p.w, p.zw);
   if (moved) {
+    v_charge = mix(vin[0].v_charge, vin[1].v_charge, t);
     v_c0 = mix(vin[0].v_c0, vin[1].v_c0, t);
     v_c1 = mix(vin[0].v_c1, vin[1].v_c1, t);
     for (int k = 0; k < 8; k++) v_tc[k] = mix(vin[0].v_tc[k], vin[1].v_tc[k], t);
   } else {
+    v_charge = vin[i].v_charge;
     v_c0 = vin[i].v_c0;
     v_c1 = vin[i].v_c1;
     for (int k = 0; k < 8; k++) v_tc[k] = vin[i].v_tc[k];

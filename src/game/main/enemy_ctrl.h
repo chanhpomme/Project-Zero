@@ -94,6 +94,7 @@ typedef struct HudTimeDraw {
 
 void hud_draw_screen(void);
 void hud_draw_view(void);
+void hud_draw_cockpit(void);
 void hud_draw_single_view(void);
 void hud_draw_split_view(void);
 void hud_draw_link_view(void);

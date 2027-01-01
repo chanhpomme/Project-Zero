@@ -4,6 +4,7 @@
 /* clang-format off */
 #include "game.h"
 #include "main/effect.h"
+#include "main/effect_car.h"
 #include "main/_prolog.h"
 #include "main/archive.h"
 #include "main/avline.h"
@@ -2190,6 +2191,32 @@ void effect_repair_draw(Effect* effect) {
     Mtx mtx;
     PtclPutQuad quad;
 
+    if (GXPortRechargeSweep()) {
+        /* Soft spill follows the same nose-to-tail wave as the surface shader. Model 20 has
+         * a tapered falloff, unlike the solid centre of the original repair disc. */
+        PortRecharge charge = effect_car_recharge(effect->car_index);
+        Car* car = car_get(effect->car_index);
+        f32 z = -2.25f + 5.8f * (f32)charge.phase / 36.0f;
+        f32 spill = fminf(1.0f, fminf((z + 2.25f) * 1.4f, (2.5f - z) * 1.5f));
+        s32 side;
+        if (!charge.fade || spill <= 0.0f) return;
+        memset(&quad, 0, sizeof(quad));
+        quad.size = quad.cull_radius = 1.65f;
+        quad.color.r = (u8)(s32)(235.0f * effect->color_r * spill);
+        quad.color.g = (u8)(s32)(237.0f * effect->color_g * spill);
+        quad.color.a = 0xFF;
+        for (side = -1; side <= 1; side++) {
+            Vec p = {(f32)side * (z < 0.0f ? 0.95f + 0.29f * z : 1.0f), 0.35f, fminf(z, 1.85f)};
+            mathutil_mtxA_from_mtx(car->body_mtx);
+            mathutil_mtxA_tf_point(&p, &p);
+            mathutil_mtxA_from_mtxB_translate(&p);
+            mathutil_mtxA_sq_from_identity();
+            mathutil_mtxA_to_mtx(quad.mtx);
+            quad.mtx[2][3] += 0.45f;
+            ptclput_put_quad(&quad, g_efcmdl_gma->models[20].model);
+        }
+        return;
+    }
     model = effect->model_or_work;
     scale = effect->scale;
     mathutil_mtxA_from_mtxB_translate(&effect->pos);
@@ -2207,6 +2234,7 @@ void effect_repair_draw(Effect* effect) {
     mathutil_mtxA_to_mtx(quad.mtx);
     size = 0.70710677f * effect->scale;
     quad.size = size;
+    if (GXPortRechargeRings()) quad.flags = PTCLPUT_QUAD_REPAIR_GLOW;
     quad.color.r = (u8)(s32)(255.0f * effect->color_r);
     quad.color.g = (u8)(s32)(255.0f * effect->color_g);
     quad.color.a = 0xFF;
@@ -2963,6 +2991,11 @@ void effect_flare_draw(Effect* effect) {
     if (model_state >= 3 && car->camera_index == -1) {
         return;
     }
+    if (GXPortRechargeSweep() && !GXPortRechargeRings()) {
+        /* Keep the same random draw as the original flare so later particles don't change. */
+        (void)effect_rand_unit();
+        return;
+    }
     pos = effect->pos;
     model = g_efcmdl_gma->models[EFFECT_FLARE_MODEL].model;
     mathutil_mtxA_from_mtxB_translate(&car_point);
@@ -2976,10 +3009,19 @@ void effect_flare_draw(Effect* effect) {
     quad.color.a = 0xFF;
     quad.color.b = (u8)(s32)(255.0f * effect->color_b);
     quad.cull_radius = quad.size;
+    if (GXPortRechargeRings()) {
+        quad.flags = PTCLPUT_QUAD_REPAIR_ORBIT;
+        /* Leave headroom for the hull highlights when both effects overlap. */
+        if (GXPortRechargeSweep()) {
+            quad.color.r = (u8)(quad.color.r * 0.72f);
+            quad.color.g = (u8)(quad.color.g * 0.72f);
+        }
+    }
     ptclput_put_quad(&quad, model);
 
     glow_radius = 0.1f * effect->arc_brightness;
     glow = 255.0f * ((0.125f + 0.5f * glow_radius) * (1.0f + effect_rand_unit()));
+    if (GXPortRechargeSweep()) glow *= 0.45f;
     radius = 1.0f + glow_radius;
     model = g_efcmdl_gma->models[EFFECT_GLOW_POINT_MODEL].model;
     effect_glow_point_gx_setup(model);
@@ -2988,7 +3030,9 @@ void effect_flare_draw(Effect* effect) {
     point.color.g = effect_quantize_u8(glow * effect->color_g);
     point.color.b = effect_quantize_u8(glow * effect->color_b);
     point.color.a = 0xFF;
+    if (GXPortRechargeRings()) GXPortRechargeParticle(GX_PORT_RECHARGE_SPARK);
     effect_draw_glow_point(&point, model, &pos, radius);
+    if (GXPortRechargeRings()) GXPortRechargeParticle(GX_PORT_RECHARGE_NONE);
 }
 
 /* Kind 17 free: nothing to free. */
@@ -4355,6 +4399,9 @@ static void effect_spin_atk_draw_node(FontOrderNode* order_node) {
     } else {
         own_view = 0;
     }
+    /* Only side attacks give the blur its own angular velocity. This distinction
+     * survives the fade after the car's attack flag clears. */
+    const bool cockpit_spin = own_view && effect->rot_vel_y == 0 && camera_cockpit_active();
     /* (the machine point 0x4A0 is fetched but not used) */
     car_get_effect_point(effect->car_index, &machine_point);
     if (game_is_race_over_dup() != 0) {
@@ -4464,6 +4511,11 @@ static void effect_spin_atk_draw_node(FontOrderNode* order_node) {
         point.color.a = 0xFF;
         point.color.b = effect_quantize_u8(bright * effect->color_b);
         view_pos = *entry;
+        if (cockpit_spin && view_pos.y < 0.0f) {
+            /* Project the low arc into the strip of glass above the dash.
+             * Leave the stored samples intact for pauses and camera switches. */
+            view_pos.y *= 0.15f;
+        }
         mathutil_mtxA_sq_from_identity();
         mathutil_scratch()->mtxa[0][3] = view_pos.x;
         mathutil_scratch()->mtxa[1][3] = view_pos.y;

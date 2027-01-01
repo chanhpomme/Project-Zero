@@ -383,9 +383,14 @@ void ptclput_draw(void) {
     gxutil_set_vtx_desc_direct((1 << GX_VA_POS) | (1 << GX_VA_TEX0));
 
     for (i = 0; i < work->quad_count; i++) {
+        u32 repair = work->quads[i].flags & (PTCLPUT_QUAD_REPAIR_GLOW | PTCLPUT_QUAD_REPAIR_ORBIT);
         gxutil_load_tex_obj(work->quad_models[i].tex_objs, GX_TEXMAP0);
         GXPortInterpDequeue(&work->quads[i]); /* port: the tags of when it was queued (docs/FRAMERATE.md) */
+        if (repair) {
+            GXPortRechargeParticle(repair & PTCLPUT_QUAD_REPAIR_GLOW ? GX_PORT_RECHARGE_GLOW : GX_PORT_RECHARGE_ORBIT);
+        }
         ptclput_batch_draw_quad(&work->quads[i]);
+        if (repair) GXPortRechargeParticle(GX_PORT_RECHARGE_NONE);
     }
     work->quad_count = 0;
 

@@ -14,7 +14,8 @@ endif()
 
 set(FZGX_GL_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shaders)
 set(FZGX_GL_SHADER_OUT ${CMAKE_CURRENT_BINARY_DIR}/gl_shaders)
-file(MAKE_DIRECTORY ${FZGX_GL_SHADER_OUT})
+set(FZGX_GL_EXPANDED ${FZGX_GL_SHADER_OUT}/expanded)
+file(MAKE_DIRECTORY ${FZGX_GL_EXPANDED})
 set(FZGX_GL_SHADER_FILES gx.vert gx.frag gx_line.geom copy.vert copy.frag present.frag)  # (present.frag: 0.4.0)
 if(LINUX OR APPLE)
   list(APPEND FZGX_GL_SHADER_FILES gx_linux.frag)  # gx.frag's version for Linux and macOS (its first lines say why)
@@ -24,20 +25,25 @@ set(FZGX_GL_SHADER_PATHS)
 foreach(sh IN LISTS FZGX_GL_SHADER_FILES)
   string(REPLACE "." "_" n ${sh})
   set(inc ${FZGX_GL_SHADER_OUT}/gl_${n}.inc)
-  add_custom_command(OUTPUT ${inc}
+  # GL and Vulkan share the optional car material. Check the same expanded source that the driver receives.
+  set(deps)
+  if(sh MATCHES "^gx.*[.]frag$")
+    list(APPEND deps ${FZGX_SHADER_SRC}/cx_material.glsl)
+  endif()
+  add_custom_command(OUTPUT ${inc} ${FZGX_GL_EXPANDED}/${sh}
     COMMAND ${CMAKE_COMMAND} -DIN=${FZGX_GL_SHADER_SRC}/${sh} -DOUT=${inc}
+            -DINCLUDE_DIRS=${FZGX_SHADER_SRC} -DEXPANDED=${FZGX_GL_EXPANDED}/${sh}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_glsl.cmake
-    DEPENDS ${FZGX_GL_SHADER_SRC}/${sh} ${CMAKE_CURRENT_SOURCE_DIR}/embed_glsl.cmake
+    DEPENDS ${FZGX_GL_SHADER_SRC}/${sh} ${CMAKE_CURRENT_SOURCE_DIR}/embed_glsl.cmake ${deps}
     COMMENT "OpenGL shader ${sh} -> gl_${n}.inc" VERBATIM)
   list(APPEND FZGX_GL_SHADER_INCS ${inc})
-  list(APPEND FZGX_GL_SHADER_PATHS ${FZGX_GL_SHADER_SRC}/${sh})
+  list(APPEND FZGX_GL_SHADER_PATHS ${FZGX_GL_EXPANDED}/${sh})
 endforeach()
 
 # Post-process smoothing (gl_postaa.cpp): FXAA and SMAA, whose #include of the vendored shader code (third_party/fxaa,
 # third_party/smaa) is expanded when they are embedded; the expanded shaders (gl_shaders/expanded) are what
 # glslangValidator checks, once per SMAA pass.
-set(FZGX_GL_POST_EXPANDED ${FZGX_GL_SHADER_OUT}/expanded)
-file(MAKE_DIRECTORY ${FZGX_GL_POST_EXPANDED})
+set(FZGX_GL_POST_EXPANDED ${FZGX_GL_EXPANDED})
 set(FZGX_GL_POST_OUTPUTS)
 foreach(entry post.vert:- fxaa.frag:fxaa/fxaa.glsl smaa.vert:smaa/SMAA.hlsl smaa.frag:smaa/SMAA.hlsl)
   string(REPLACE ":" ";" parts ${entry})
@@ -80,7 +86,7 @@ endif()
 find_program(FZGX_GLSLANG NAMES glslangValidator
              HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin" "$ENV{VULKAN_SDK_DIR}/Bin" "$ENV{VULKAN_SDK_DIR}/bin")
 if(FZGX_GLSLANG)
-  set(s ${FZGX_GL_SHADER_SRC})
+  set(s ${FZGX_GL_EXPANDED})
   set(stamp ${FZGX_GL_SHADER_OUT}/validated.stamp)
   set(FZGX_GL_LINUX_VALIDATE)
   if(LINUX OR APPLE)

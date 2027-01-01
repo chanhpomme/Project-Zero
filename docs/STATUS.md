@@ -90,10 +90,10 @@ commits they name.
   with the stack named, a minidump, the state and the last 30 s; a watchdog for hangs; `src/app/crash*`).
 - `src/app/settings*`, `src/app/ui`: the settings model (`<save>/settings.ini`; `input.ini` and `memcard.ini` kept) and
   the launcher (Dear ImGui in the game's window through the renderer's UI overlay hook; pages Game with disc check and
-  extraction, Graphics, Audio, Controls with key / button capture and a live controller view, Saves, Diagnostics,
+  extraction, Graphics, Audio, Controls with key / button capture and a live controller view, Saves, F-ZERO CX, Diagnostics,
   Hotkeys, About; `--launcher` / `--no-launcher`) and the in-game menu (F1 or Back + Start: the same pages over the
   paused game - clock, sound, rumble and pacer paused at the end of the game's frame - every live setting applied at
-  once, Restart now for the backend / disc / data folder), docs/SETTINGS.md. Tests: `app_settings`, `app_launcher_*`
+  once, Restart now for the backend, disc, data folder or Blue Falcon 2026), docs/SETTINGS.md. Tests: `app_settings`, `app_launcher_*`
   (headless page dumps and a click / key script, the launcher in a hidden window, the in-game menu and Restart now in a
   hidden window), `app_ingame_menu` (a race with the menu opened, the internal resolution changed and a key remapped:
   the same game state and sound, bigger pictures, the new key works), `app_ingame_menu_wide` (21:9 chosen in the menu

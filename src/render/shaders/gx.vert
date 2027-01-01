@@ -33,6 +33,7 @@ layout(set = 0, binding = 0, std140) uniform VU {
 layout(location = 0) out vec4 v_c0;
 layout(location = 1) out vec4 v_c1;
 layout(location = 2) out vec3 v_tc[8];
+layout(location = 10) out vec4 v_charge;
 
 float nm(uint i) { return vu.nrmmtx[i >> 2][i & 3u]; }
 
@@ -129,8 +130,19 @@ vec4 line_corner(vec4 here) {
 void main() {
   uint prow = min(in_m0.x, 61u);
   vec3 vpos = xform3(prow, vec4(in_pos, 1.0));
+  // Expand after the body transform so the halo stays round as the machine banks.
+  vec3 center = vpos;
+  if (vu.counts.z == 2u && in_t23.w > 0.5) vpos.xy += in_t01.xy;
   vec3 n = nrm_xform(prow, in_nrm);
   n = dot(n, n) > 0.0 ? normalize(n) : n;
+  v_charge = vec4(0.0);
+  if (vu.counts.w != 0u) {
+    // The local positive Z axis points aft. Keep the wave in machine space as it banks.
+    float front = -2.25 + 5.8 * float(vu.counts.w & 255u) / 36.0;
+    float grazing = 1.0 - clamp(abs(dot(n, normalize(-vpos))), 0.0, 1.0);
+    v_charge = vec4(in_pos.x, in_pos.z - front, grazing, float(vu.counts.w >> 8) * 0.05);
+  }
+
 
   vec4 p01 = vu.proj[0], p45 = vu.proj[1];
   vec4 clip;
@@ -146,6 +158,34 @@ void main() {
   gl_Position = line_corner(gl_Position);
 #endif
   gl_PointSize = max(vu.raster.y, 1.0);
+
+  // F-ZERO CX: the optional material uses view-space tangent frames and the scene's GX_LIGHT0.
+  if (vu.counts.z == 1u || vu.counts.z == 3u) {
+    // In the cockpit the 3D instrument lamps use their authored local positions.
+    if (vu.counts.z == 3u) v_charge.xyz = in_pos;
+    v_c0 = in_c0;
+    v_c0.rgb *= mix(1.0, vu.mat[0].a, in_t23.z);
+    v_c1 = in_c1;
+    v_c1.rgb *= mix(vec3(1.0), vu.mat[0].rgb, in_t23.z);
+    v_c1.rgb += vu.mat[1].rgb * in_t23.w;
+    v_tc[0] = vec3(in_t01.xy, in_t23.x);  // UV, clear coat
+    v_tc[1] = n;
+    v_tc[2] = nrm_xform(prow, in_tan);
+    v_tc[3] = nrm_xform(prow, in_bin);
+    v_tc[4] = p45.z != 0.0 ? vec3(0.0, 0.0, 1.0) : -vpos;
+    v_tc[5] = vec3(in_t01.zw, in_t23.y);  // metallic, roughness, normal scale
+    v_tc[6] = vu.lights[3].xyz - vpos;
+    v_tc[7] = vu.lights[0].rgb;
+    return;
+  }
+  if (vu.counts.z == 2u) {
+    // View ray in nozzle space. The racing machine has a rigid body transform.
+    v_tc[0] = in_t23.w > 0.5 ? in_t01.xyz : in_pos - in_t01.xyz;
+    v_tc[1] = mat3(vu.posmtx[0].xyz, vu.posmtx[1].xyz, vu.posmtx[2].xyz) * -center;
+    v_tc[2] = in_t23.xyz;  // drive, boost, length
+    v_tc[3] = vec3(in_t01.w, in_t23.w, 0.0);  // phase, halo
+    return;
+  }
 
   uint nchan = vu.counts.x;
   v_c0 = nchan > 0u ? channel(0u, in_c0, vpos, n) : in_c0;

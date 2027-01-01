@@ -573,6 +573,14 @@ void flush() {
   dc.vu_version = g.vu_version;
   dc.pu = &g.pu;
   dc.pu_version = g.pu_version;
+  resolve_textures(dc, used_texture_maps());
+  submit_draw(be, dc);
+  b.verts.clear();
+  b.idx.clear();
+  if (interp::g_pacing_hook) interp::g_pacing_hook();  // frame pacing: a present may be due (render.h)
+}
+
+void submit_draw(Backend* be, DrawCall& dc) {
   // viewport and scissor (scissor box offset shifts both into the EFB)
   const float ox = (float)g.scissor_offset[0], oy = (float)g.scissor_offset[1];
   dc.viewport[0] = g.viewport[0] - ox;
@@ -586,7 +594,6 @@ void flush() {
   sx0 = std::max(sx0, 0), sy0 = std::max(sy0, 0);
   sx1 = std::min(sx1, 640), sy1 = std::min(sy1, 528);
   dc.scissor = {sx0, sy0, std::max(0, sx1 - sx0), std::max(0, sy1 - sy0)};
-  resolve_textures(dc, used_texture_maps());
   Stats& st = stats_mut();
   st.batches++;
   st.vertices += dc.vertex_count;
@@ -597,9 +604,6 @@ void flush() {
     if (traced) trace_draw_after(be);
     if (interp::g_recording) interp::record_draw(dc);  // frame interpolation (docs/FRAMERATE.md)
   }
-  b.verts.clear();
-  b.idx.clear();
-  if (interp::g_pacing_hook) interp::g_pacing_hook();  // frame pacing: a present may be due (render.h)
 }
 
 void submit_vertices(uint8_t prim, uint8_t vtxfmt, uint16_t nverts, const uint8_t* data, size_t size) {

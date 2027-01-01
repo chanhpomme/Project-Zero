@@ -63,8 +63,6 @@
 #define CAR_GMA_LOAD_NUM 5
 /* Colours (CarModelParams.color_mask bits). */
 #define CAR_COLOR_BIT_NUM 8
-/* Maximum number of machines of a race (car_models_create). */
-#define CAR_RACER_MAX 30
 /* Entries of the per-player arrays indexed with SelMachineModel.player (s_car_lod_small, ...; the dtk objects
  * are 0x20 bytes). */
 #define CAR_PLAYER_SLOT_NUM 32
@@ -3426,6 +3424,10 @@ f32 car_get_alpha(Car* car) {
     f32 dz;
     f32 dist2;
 
+    /* The CX interior replaces the followed machine and pilot, including during camera shake. */
+    if (car->camera_index == 0 && camera_cockpit_active()) {
+        return 0.0f;
+    }
     if (camera_is_chase_view(car->camera_index) != 0 && !(car->flags & CAR_FLAG_FINISHED) &&
         car->camera_index == camera_get_current_view() &&
         (camera_get_zoom(car->camera_index) == 0 || camera_get_zoom(car->camera_index) == 1)) {
@@ -3520,6 +3522,13 @@ void car_flash_timers_clear(void) {
     }
 }
 
+/* The replacement hull and its exhaust must use the same eligibility check. */
+int car_port_uses_cx(const SelMachineModel* model) {
+    return model && model->machine == SEL_MACHINE_DEFAULT && g_game_submode != SMD_CUST_PASTE &&
+           !(model->flags & (SEL_MACHINE_MODEL_FLAG_PARTS | SEL_MACHINE_MODEL_FLAG_COMMON | SEL_MACHINE_MODEL_FLAG_WRECK)) &&
+           GXPortBlueFalconReady();
+}
+
 /* Draws a machine's display model at matrix A with model slot `slot` (stored in SelMachineModel.model_slot), colour
  * variant `color` and opacity `alpha`: a machine of parts through sel_static_disp.c (main_rel 0x14E2DC); otherwise
  * it first switches the slot's textures to the colour, then draws the extra parts (posed per machine with `posed`
@@ -3528,10 +3537,16 @@ void car_flash_timers_clear(void) {
 /* @orig main_rel 0x000870BC */
 void car_model_draw(SelMachineModel* model, s8 slot, SelMachineModel* src, s16 posed, u8 color, f32 alpha) {
     Tpl* tpl;
+    PortRecharge charge = {0};
 
+    if (posed && model->car && GXPortRechargeSweep()) {
+        charge = effect_car_recharge(model->car->index);
+        if (charge.fade) GXPortRecharge(charge.phase, charge.fade);
+    }
     model->model_slot = slot;
     if (model->flags & SEL_MACHINE_MODEL_FLAG_PARTS) {
         sel_machine_disp_draw(model->custom, slot, alpha);
+        if (charge.fade) GXPortRecharge(0, 0);
         return;
     }
     if (model->color != color) {
@@ -3549,11 +3564,25 @@ void car_model_draw(SelMachineModel* model, s8 slot, SelMachineModel* src, s16 p
     } else {
         car_model_pose_parts_rest(model, src);
     }
-    car_model_draw_parts_alpha(model, src, slot, alpha);
-    mathutil_mtxA_peek();
-    car_model_draw_body(model, slot, alpha);
+    /* Port: keep the original shadow masks (unposed racers) and the emblem editor's projection mesh.
+     * The replacement includes its own steering controls, animated by the same part matrix. */
+    if ((posed || model->car == NULL) && car_port_uses_cx(model)) {
+        mathutil_mtxA_peek();
+        gxutil_load_mtxa();
+        objput_apply_draw_state(&g_model_draw_state);
+        GXPortDrawBlueFalcon(src && src->fmi.part_num && model->part_mtxs ? model->part_mtxs[0] : NULL,
+                             color % SEL_COLOR_NUM, alpha, g_model_draw_state.color_mul, g_model_draw_state.color_add,
+                             burner_port_reactor(model->car));
+        objput_reset_draw();
+        objput_enable_custom_tex_mtx(0);
+    } else {
+        car_model_draw_parts_alpha(model, src, slot, alpha);
+        mathutil_mtxA_peek();
+        car_model_draw_body(model, slot, alpha);
+    }
     car_model_mat_callback_clear();
     mathutil_mtxA_pop();
+    if (charge.fade) GXPortRecharge(0, 0);
 }
 
 /* The spare matrix of the mathutil block (MathutilScratch.spare_mtx; g_mtxa + 0x60 on the console), used here as a

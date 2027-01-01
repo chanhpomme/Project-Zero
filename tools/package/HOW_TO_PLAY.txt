@@ -50,8 +50,13 @@ The launcher
   keyboard and gamepads, every button, stick and trigger can be changed - click it and press the new key or gamepad
   button; dead zone, rumble, and a live picture of the controller: move the mouse pointer onto it to test a gamepad's
   buttons, they light it up and do not move through the menu, Start included), Saves (memory card folders, save backups,
-  restoring an earlier save, importing GameCube / Dolphin saves - experimental), Diagnostics (logs and problem
-  reports), Hotkeys, About. Use the mouse, the keyboard
+  restoring an earlier save, importing GameCube / Dolphin saves - experimental), F-ZERO CX (check "Blue Falcon 2026"
+  to use the replacement model or clear it for the original. Under Reactor effects, uncheck Acceleration or Boost (Y)
+  to keep that GX effect on the 2026 model. Track effects > Energy recharge offers Original GX, Sweep, Rings and
+  Sweep + rings for all machines. Under Camera, enable Cockpit view for solo races. Press D-pad Up once beyond
+  the first-person view to enter and Down to return. Camera and effect settings apply when play resumes),
+  Diagnostics (logs and problem reports), Hotkeys,
+  About. Use the mouse, the keyboard
   (arrows, Tab, Enter) or any connected gamepad (D-pad or left stick; the bottom face button chooses, the right face
   button goes back). Rest the mouse on a setting's name to read what it does. Untick "Show this launcher at start"
   to go straight to the game; start "ProjectZero.exe --launcher" to see it again.
@@ -64,8 +69,8 @@ The in-game menu (F1)
   you close the menu (press Start once more to race on); on other screens it acts like a Start press. F1, or the Guide
   button chosen on the Hotkeys page, opens the menu without that. Everything you change applies at once: controls,
   window and fullscreen, internal resolution, scaling, edge and post-process smoothing, sharpening, the texture and
-  shadow options, brightness, console colours, aspect ratio, frame rate, volume and sound card. The graphics API, the
-  disc image and the game data folder take effect after a restart: the menu then offers "Restart now" (your settings
+  shadow options, brightness, console colours, aspect ratio, frame rate, volume and sound card. Changes to the graphics
+  API, disc image, game data folder or Blue Falcon model take effect after a restart. Choose "Restart now" (your settings
   are saved; a race or cup in progress that the game has not saved is lost). The Hotkeys page changes the key (F1) and
   the gamepad combination (Back + Start, the Guide button, or none). "Quit" asks first and ends the program.
 

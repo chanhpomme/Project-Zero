@@ -1,0 +1,58 @@
+# Solo practice on Split Oval. Check both pairs of camera transitions in order.
+# expect: race: start: Practice (kind 3), course 16
+# expect-regex: menu: closed.*CX cockpit entered.*CX cockpit exited.*CX cockpit entered.*menu: closed.*CX cockpit exited
+# expect: script: end
+700 A
+710
+1000 A
+1010
+1040 LEFT
+1050
+1080 A
+1090
+1150 LEFT
+1160
+1190 A
+1200
+1440 A
+1450
+2100 START
+2110
+2400 DOWN
+2410
+2450 A
+2460
+2600 A
+2610
+2700 RIGHT
+2710
+2800 A
+2810
+2950 A
+2960
+3100 A
+3110
+3250 A
+3260
+3400 A
+3410
+3700 A
+3710
+4094 !wait-race
+# Reach the original first-person camera, then enable the extra view.
+4105 A
+4110 A UP
+4114 A
+4140 !menu=cockpit_toggle.txt
+4170 A UP
+# Push forward, then re-enter with the yoke pulled back.
+4174 A stick 0 96
+4200 A DOWN
+4204 A
+4230 A UP stick 0 -96
+4234 A
+# A spin crosses the camera change. The original view resumes mid-trail.
+4240 A Z stick 52 0
+4243 A
+4260 !menu=cockpit_toggle.txt
+4290 !end

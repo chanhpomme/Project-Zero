@@ -25,6 +25,7 @@ enum class Apply : uint8_t {
 };
 
 // Choices stored as names in the file (the field table's `names`, same order).
+enum EnergyRecharge : int { kRechargeOriginal, kRechargeSweep, kRechargeRings, kRechargeCombined };
 enum Backend : int { kBackendVulkan, kBackendOpenGL };                 // "vulkan" (the default), "opengl" (4.1 core)
 enum WindowMode : int { kWindowed, kFullscreen, kBorderless };         // "windowed", "fullscreen", "borderless"
 enum FrameRate : int { kFrameRateFixed60, kFrameRateUnlocked };        // "fixed60", "unlocked" (the frame-rate work)
@@ -76,6 +77,14 @@ struct Settings {
   std::string data_dir;  // the extracted game data; "" = the folder "data" next to the program
   // the game's window not in front (or minimized): the game keeps running, or it pauses (WhenNotInFront)
   int when_not_in_front = kKeepRunning;
+  // [fzero_cx]
+  bool blue_falcon_2026 = false;
+  // Older saves with the model enabled already use both exhaust effects.
+  bool falcon_acceleration = true;
+  bool falcon_boost = true;
+  int energy_recharge = kRechargeOriginal;
+  bool cockpit_view = false;
+  bool cockpit_boost = true;
   // [graphics]
   int backend = kBackendVulkan;
   int window_mode = kWindowed;

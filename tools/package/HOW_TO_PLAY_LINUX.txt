@@ -58,13 +58,19 @@ Playing on the Steam Deck: in Game Mode
 
 The launcher and the in-game menu
   The launcher opens at every start. Its pages: Game (disc, game data, save folder, what happens when the window is
-  not in front), Graphics, Audio, Controls, Saves, Diagnostics, Hotkeys and About. Use a gamepad (D-pad or left
+  not in front), Graphics, Audio, Controls, Saves, F-ZERO CX, Diagnostics, Hotkeys and About. Use a gamepad (D-pad or left
   stick; the bottom face button chooses, the right face button goes back), the touch screen or trackpad, or the
   keyboard (arrows, Tab, Enter). Rest the pointer on a setting's name to read what it does.
   During the game press F1, or on a gamepad hold Back (on the Steam Deck: the View button, left of the screen) and
   press Start (the Menu button, right of the screen): the same pages open over the game, which is paused meanwhile.
-  "Back to the game", F1, Escape or Start closes the menu. Most changes apply at once; the graphics API, the disc
-  image and the game data folder after a restart (the menu offers "Restart now").
+  "Back to the game", F1, Escape or Start closes the menu. Most changes apply at once. Changes to the graphics API,
+  disc image, game data folder or Blue Falcon model take effect after a restart ("Restart now").
+  On F-ZERO CX, check "Blue Falcon 2026" to use the replacement model or clear it for the original.
+  Under Reactor effects, uncheck Acceleration or Boost (Y) to keep that GX effect on the 2026 model.
+  Track effects > Energy recharge offers Original GX, Sweep, Rings and Sweep + rings for all machines.
+  Under Camera, enable Cockpit view to add the Blue Falcon interior to solo races. From the default camera,
+  press D-pad Up twice to enter. Press Down once for the original first-person view and again for chase.
+  Camera, reactor and track effect changes apply when you resume play.
 
 Graphics API: Vulkan (default) or OpenGL
   Vulkan is the default and the one to play with. OpenGL is there for compatibility, for a graphics driver without

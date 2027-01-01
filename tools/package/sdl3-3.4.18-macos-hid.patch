@@ -1,0 +1,17 @@
+--- a/src/joystick/darwin/SDL_iokitjoystick.c
++++ b/src/joystick/darwin/SDL_iokitjoystick.c
+@@ -395,9 +395,7 @@
+         case kIOHIDElementTypeCollection:
+-        {
+-            CFArrayRef array = IOHIDElementGetChildren(refElement);
+-            if (array) {
+-                AddHIDElements(array, pDevice);
+-            }
+-        } break;
+-
++            // Project Zero macOS build. IOHIDDeviceCopyMatchingElements with a
++            // NULL filter already returns every element. Walking the children
++            // again creates a retain cycle inside IOKit on macOS.
++            break;
++
+         default:

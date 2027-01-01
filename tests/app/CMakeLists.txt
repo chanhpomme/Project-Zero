@@ -112,6 +112,16 @@ if(TARGET fzgx)
   fzgx_scenario_test(app_ingame_menu_wide ${CMAKE_CURRENT_SOURCE_DIR}/ingame_menu_wide.txt)
 endif()
 
+# The cockpit uses its own mesh even when the optional exterior is absent.
+if(TARGET fzgx AND TARGET fzgx_cx_cockpit)
+  add_test(NAME app_cockpit_view
+           COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:fzgx> -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/cockpit_view.txt
+                   -DFRAMES=4700 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cockpit_view
+                   -P ${PROJECT_SOURCE_DIR}/tests/scenarios/run_scenario.cmake)
+  set_tests_properties(app_cockpit_view PROPERTIES TIMEOUT 300 SKIP_REGULAR_EXPRESSION "scenario skipped")
+  fzgx_scenario_test(app_cockpit_view ${CMAKE_CURRENT_SOURCE_DIR}/cockpit_view.txt)
+endif()
+
 # The stall catcher in a real-time session (docs/DIAGNOSTICS.md "Stalls", tests/app/check_stall.cmake, three runs,
 # about 32 s): in a window that is never shown, FZGX_TEST_STALL stops the game thread for 600 ms inside a named marker,
 # busy in a named function, waiting for the game's baton held by a test game context, while the catcher is told the

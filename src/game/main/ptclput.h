@@ -24,6 +24,9 @@
 #define PTCLPUT_QUAD_CULLED 0x1u      /* set by the draw functions when the square is outside the view */
 #define PTCLPUT_QUAD_CULL_RADIUS 0x2u /* the view test uses cull_radius instead of size */
 #define PTCLPUT_QUAD_NO_CULL 0x4u     /* drawn without the view test */
+/* Port: only pit-area quads use the CX ring material. Other effects share the same textures. */
+#define PTCLPUT_QUAD_REPAIR_GLOW 0x8u
+#define PTCLPUT_QUAD_REPAIR_ORBIT 0x10u
 
 /* A square of side 2 * size in the XY plane of its own matrix (matrix A * mtx). */
 typedef struct PtclPutQuad {

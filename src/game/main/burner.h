@@ -102,6 +102,7 @@ void burner_release(Burner* burner);
 void burner_link(Burner* burner);
 void burner_unlink(Burner* burner);
 f32 burner_get_camera_fade(struct Car* car);
+GXPortReactor burner_port_reactor(struct Car* car);
 
 /* ---- not burner.c's (see the top of this file) ---- */
 

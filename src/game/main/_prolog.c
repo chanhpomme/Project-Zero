@@ -757,7 +757,12 @@ void main_prolog(void) {
             tex_anim_prolog_second_empty();
         }
         if (!g_main_skip_frame) {
-            stage_draw_map_screens();
+            /* CX: draw the instruments over the track effects, beneath race messages, menus and fades. */
+            if (camera_cockpit_active()) {
+                hud_draw_cockpit();
+            } else {
+                stage_draw_map_screens();
+            }
         }
         sprite_obj_update_all();
         if (!g_main_skip_frame) {

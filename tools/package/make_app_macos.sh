@@ -119,6 +119,9 @@ need "$vulkan_core" "the Vulkan headers the build used (Vulkan_INCLUDE_DIR of $b
 
 contents="$out/$exe.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Frameworks" "$contents/Resources"
+if [ "$release" = 0 ] && { [ -f "$build/src/app/fzero-cx/blue-falcon.cx" ] || [ -f "$build/src/app/fzero-cx/cockpit.cx" ]; }; then
+  cp -R "$build/src/app/fzero-cx" "$contents/Resources/"
+fi
 cp "$program" "$contents/MacOS/$exe"
 strip -S "$contents/MacOS/$exe" 2>/dev/null  # (it warns that the linker's signature no longer fits: signed below)
 for lib in $libs; do  # (MoltenVK comes with an Intel part)
@@ -144,6 +147,7 @@ cat >"$contents/Info.plist" <<EOF
   <key>LSMinimumSystemVersion</key><string>$min_macos</string>
   <key>LSSupportsGameMode</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Send vibration to your connected Nintendo Switch 2 GameCube controller.</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>

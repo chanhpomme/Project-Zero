@@ -25,6 +25,7 @@ click controls.older_gamepads
 pad start
 pad start 2
 expect-smooth 60 250
+click controls.rumble_test
 save
 expect-file settings.ini older_gamepads = 1
 # The controller picture as a button test: while the mouse pointer rests on it (the Controls page's right part), the
@@ -54,7 +55,7 @@ pad a
 save
 # A pointer only parked where the picture shows up does not stop the gamepads (it did not move since their last move):
 # the pointer rests on the picture's spot, the script shows the Audio page, then a gamepad opens Controls (the picture
-# now under the resting pointer: down to the bottom bar, up into the page list, A, down, A) and goes on to Saves.
+# now under the resting pointer: down to the bottom bar, up into the page list, A, down, A) and on to Saves and F-ZERO CX.
 hover controls.portview
 page audio
 pad dpdown
@@ -66,3 +67,6 @@ expect-page controls
 pad dpdown
 pad a
 expect-page saves
+pad dpdown
+pad a
+expect-page fzero_cx

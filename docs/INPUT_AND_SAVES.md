@@ -106,9 +106,23 @@ authoritative; the host file name (`<maker>-<game>-<file name>.gci`, unsafe char
 - **Ranges.** Full host deflection maps to +-87 (stick) and +-74 (C-stick) = the clamp limits plus the
   dead zone, so a fully deflected host stick gives exactly the console's maximum after `PADClamp`.
   Triggers 0..255; the digital L/R bit clicks at `trigger_click` %.
-- **Rumble.** `PADRead` returns the mask of ports whose gamepad has a rumble motor;
-  `PADControlMotor(RUMBLE)` runs both host motors at `rumble_strength` (refreshed while it runs, so a
-  stalled game does not rumble forever); `STOP`/`STOP_HARD` stop it.
+- **Rumble.** `PADRead` returns the mask of ports whose gamepad has a rumble motor.
+  GX's `rumble_event` decides when to run the motor, pulse it on alternating frames or stop it.
+  A running motor is refreshed every 100 ms and brakes after 250 ms without a refresh.
+  On standard SDL devices both stop commands turn off the motors.
+  On macOS, the Bluetooth build with the S2UDP driver uses Finally the Controller Works
+  for wireless GameCube input. Allow Project Zero Bluetooth access for vibration, then
+  use **Controls → Rumble → Test**. The game sends [GameCube motor reports](https://github.com/JoeGeC/joycon2android/blob/main/docs/protocol.md#gamecube-rumble)
+  over the existing connection. Set the strength to **100%** for GX's on/off timing.
+  Lower values soften the motor by cycling it during a drive command. `PAD_MOTOR_STOP`
+  lets the rotor coast and `PAD_MOTOR_STOP_HARD` brakes it. The bridge provides no peripheral ID, so use one Switch 2
+  controller at a time for this feature. USB and native SDL rumble use the standard path.
+- **Building the macOS Bluetooth bundle.** Before building the S2UDP version of SDL 3.4.18,
+  apply [the macOS HID patch](../tools/package/sdl3-3.4.18-macos-hid.patch) at the root of
+  the SDL sources with `patch -p1`. The unfiltered `IOHIDDeviceCopyMatchingElements` call
+  already returns all controls. Recursing through `IOHIDElementGetChildren` also creates
+  a retain cycle in IOKit. Recheck that workaround when upgrading SDL. The project calls
+  `SDL_CleanupTLS()` when its input thread exits because it uses `std::thread`.
 - **SIProbe** returns `SI_GC_CONTROLLER` (0x09000000) for connected ports and
   `SI_ERROR_NO_RESPONSE` otherwise. The steering-wheel library (main.dol 0x80013428..0x80013A88,
   names in tools/decomp/names/dol_sdk.csv) behaves as with no wheel attached: resets complete at the
@@ -124,8 +138,12 @@ authoritative; the host file name (`<maker>-<game>-<file name>.gci`, unsafe char
   list is checked every 8th update, at each one while none is open), reads every open gamepad's buttons
   and axes into a snapshot and carries out rumble requests. The game thread (`PADRead`, `SIProbe`), the
   in-game menu's gamepad combination, the settings screens' controls test and the launcher's and in-game
-  menu's gamepad navigation read the snapshot and the list (atomic loads, no lock, no SDL call) and queue
-  rumble requests (the last one wins; carried out within about a millisecond). SDL's own gamepad update
+  menu's gamepad navigation use atomic loads for normal reads. When the connected devices change,
+  readers take a short lock to acquire the new list. Each reader holds at most two snapshots so a
+  list returned by `refresh()` remains valid until that thread refreshes it again. The lock is never
+  held during an SDL call. SDL handles the latest rumble request on its next update. The macOS
+  GameCube motor receives commands in order on a separate Bluetooth queue, even during SDL scans.
+  SDL's own gamepad update
   inside the event pump is switched off (`SDL_HINT_AUTO_UPDATE_JOYSTICKS` = 0), so `SDL_PollEvent` never
   runs the detection; SDL's gamepad events (a button pressed, a pad added or removed) still reach the main
   thread's event queue, pushed by the input thread's updates. Dear ImGui's SDL3 backend runs in its manual
@@ -181,8 +199,9 @@ authoritative; the host file name (`<maker>-<game>-<file name>.gci`, unsafe char
     inside SDL's gamepad update, for N ms so far)` and returns false - and so does every later `stop()`
     until that thread has ended: the app then skips `SDL_Quit` (it would wait for SDL's joystick lock,
     forever if the thread never returns), and nothing the thread may still touch is destroyed (its
-    lists and the direct way's tables are made with `*new` and never freed; the rest are atomics). The
-    thread checks its stop flag after every SDL update and after opening or closing gamepads, and
+    publication state and the direct way's tables have process lifetime). Old device lists are
+    released when their last reader lets go. The thread checks its stop flag after every SDL
+    update and after opening or closing gamepads, and
     before it publishes a list, so it publishes and logs nothing after a stop; an update that was still
     running when the thread was stopped is counted in the end line (`pad: the input thread ran N s: ...
     (slow ones: N, the longest N ms; times the controls stood still: N, the longest N ms)`). A start
