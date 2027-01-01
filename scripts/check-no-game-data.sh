@@ -7,12 +7,36 @@
 #
 # Rules for every file:
 #   - no GameCube disc/asset/program file extensions
-#   - no file larger than 1 MiB
+#   - the two original CX panoramas are identified by their exact path and staged SHA-256 (src/render/art/README.md)
+#   - for everything else, no file larger than 1 MiB
 #   - no binary file except small images under docs/ or the launcher icon (--all: binary as git sees it, a NUL byte
 #     near the start; the staged check asks grep)
 set -u
 status=0
 max_bytes=$((1024 * 1024))
+
+# Check the bytes being committed even when the working tree has an unstaged replacement.
+check_cx_art() {
+  local expected digest
+  if [ "$1" = src/render/art/twist-district.png ]; then
+    expected=5516c208d01b726684554e15c0d22dd7aeddc8db80d8ab027a88f02c646f911b
+  elif [ "$1" = src/render/art/twist-night.png ]; then
+    expected=22967f88ead0555726e394551ce5a6d71ec616b1f4a2cec5d2fc9010e0e7f0d9
+  else
+    return 1
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    digest=$(git cat-file blob ":$1" | sha256sum) || exit 2
+  else
+    digest=$(git cat-file blob ":$1" | shasum -a 256) || exit 2
+  fi
+  if [ "${digest%% *}" != "$expected" ]; then
+    echo "check-no-game-data: '$1' does not match the reviewed CX art" >&2
+    status=1
+  fi
+  return 0
+}
+
 case "${1:-}" in
   "") mode=staged ;;
   --all) mode=all ;;
@@ -20,6 +44,7 @@ case "${1:-}" in
 esac
 banned='\.(ciso|iso|gcm|gcz|rvz|wia|wbfs|nfs|tgc|dol|rel|tpl|gma|lz|adx|ahx|sfd|arc|skl|mta|gci|raw|bin|dat|str|bnr|fmi|mal|ska|gmo|thp|dsp|ram|ramdump)$'
 while IFS= read -r -d '' f; do
+  if check_cx_art "$f"; then continue; fi
   [ -f "$f" ] || continue
   lower=$(printf '%s' "$f" | tr '[:upper:]' '[:lower:]')
   if printf '%s' "$lower" | grep -Eq "$banned"; then
@@ -49,6 +74,7 @@ if [ "$mode" = all ]; then
     eol=${rest%% *}
     f=${rest#* }
     count=$((count + 1))
+    if check_cx_art "$f"; then continue; fi
     if [[ "$f" =~ $banned ]]; then
       echo "check-no-game-data: '$f' has a game data extension" >&2; status=1; continue
     fi

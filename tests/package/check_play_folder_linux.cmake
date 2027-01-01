@@ -29,7 +29,7 @@ file(MAKE_DIRECTORY "${OUT}")
 set(script "${SOURCE}/tools/package/make_play_folder_linux.sh")
 set(kUsageExitCode 2)  # ProjectZero --help: the usage message's exit code (src/app/main.cpp)
 set(folder "${OUT}/ProjectZero")
-set(want_top HOW_TO_PLAY.txt ProjectZero ProjectZero.png add-to-menu.sh lib licenses restore-save-backup.sh symbols)
+set(want_top HOW_TO_PLAY.txt ProjectZero ProjectZero.png add-to-menu.sh fzero-cx lib licenses restore-save-backup.sh symbols)
 set(kPngSignature "89504e470d0a1a0a")  # the first 8 bytes of every PNG file
 set(menu_entry_name "io.github.FZGX_Project.ProjectZero.desktop")  # tools/package/add-to-menu.sh
 set(want_licenses Dear-ImGui-MIT.txt FXAA-NVIDIA-Falcor-BSD-3-Clause.txt
@@ -191,8 +191,16 @@ set(release "${OUT}/release/ProjectZero")
 set(archive "${OUT}/release/ProjectZero-test-linux-x86_64.tar.gz")
 set(release_args --release --allow-unreleased-version --symbols "${OUT}/release_symbols")
 make_folder_at("${release}" ${release_args} --tar "${archive}")
-expect_names("${release}" HOW_TO_PLAY.txt ProjectZero ProjectZero.png add-to-menu.sh lib licenses
+expect_names("${release}" HOW_TO_PLAY.txt ProjectZero ProjectZero.png add-to-menu.sh fzero-cx lib licenses
              restore-save-backup.sh)
+expect_names("${release}/fzero-cx" twist-night.png twist-district.png)
+foreach(f twist-night.png twist-district.png)
+  file(SHA256 "${release}/fzero-cx/${f}" got)
+  file(SHA256 "${SOURCE}/src/render/art/${f}" want)
+  if(NOT got STREQUAL want)
+    fail("the packaged ${f} differs from src/render/art/${f}")
+  endif()
+endforeach()
 find_program(tar_tool tar REQUIRED)
 execute_process(COMMAND "${tar_tool}" -tvzf "${archive}" RESULT_VARIABLE rc OUTPUT_VARIABLE listing ERROR_VARIABLE err)
 if(NOT rc EQUAL 0)

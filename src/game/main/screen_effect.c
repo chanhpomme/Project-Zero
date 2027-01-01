@@ -24,6 +24,11 @@
 #include "main/spline.h"
 #include "main/stcoli.h"
 #include "main/bg_interp.h"
+#include "main/cx_twist_geometry.h"
+#include "main/cx_courses.h"
+#include "main/cx_surfaces.h"
+#include "main/cx_venues.h"
+#include "main/cx_verges.h"
 #include "dol/avdisp.h"
 #include "dol/avload.h"
 #include "dol/main.h"
@@ -2148,6 +2153,10 @@ void stage_draw_mesh_objects(void) {
             GXPortInterpObjectEx(BG_INTERP_ID_MESH, inst, inst->mtx, NULL, 0);
         }
         gxutil_load_mtxa();
+        if (i == 0 && cx_course_supported(s_stage.course) && GXPortTwistRoadEnabled()) {
+            if (cx_course_mute_city(s_stage.course)) cx_twist_geometry_draw();
+            else cx_verges_draw();
+        }
         for (k = 0; k < mesh->origin_tmpl_count; k++, tmpl++) {
             GmaModel* model = stage_object_select_lod_simple(*tmpl);
 
@@ -2996,6 +3005,61 @@ static void stage_animate_course_fog(f32 time) {
     s_stage_course_fog.b = (u8)(s32)(255.0f * anim_curve_eval(curves->curves[4].count, curves->curves[4].keys, t));
 }
 
+/* TPL indices belong to a stage archive. In particular, Serial Gaps swaps
+ * the ROAD and GUARDRAIL names on section 08. Check both name families and
+ * the actual layer, leaving ice, dash plates and map previews alone. */
+static GXPortTwistMaterial stage_course_material(s32 course, const char* name, u16 slot, u32 layer) {
+    if (course == 3 && (strncmp(name, "C03_TUNNEL", 10) == 0 || strncmp(name, "TUNNEL_OUT", 10) == 0)) {
+        /* Only the first strip bridges the two curved walls. The rest of
+         * the lining uses the same copper texture on different UV axes. */
+        if (slot == 34 && layer == 0) return GX_PORT_TWIST_TUNNEL_DECK;
+        if (slot == 34 || slot == 35) return GX_PORT_TWIST_TUNNEL;
+        if (slot == 36) return GX_PORT_TWIST_TUNNEL_LIGHT;
+        if (slot == 21) return GX_PORT_TWIST_METAL;
+        if (slot == 25) return GX_PORT_TWIST_SIGN;
+    }
+    const char* prefix = course == 1 ? "C01_" : course == 3 ? "C03_" : "C36_";
+    if (strncmp(name, prefix, 4) != 0) return GX_PORT_TWIST_NONE;
+    name += 4;
+    if (strncmp(name, "ROAD", 4) == 0 || strncmp(name, "GUARDRAIL", 9) == 0) {
+        if (course == 1) {
+            if (slot == 3) return GX_PORT_TWIST_BARRIER;
+            if (slot == 9) return GX_PORT_TWIST_RED;
+            if (slot == 10) return GX_PORT_TWIST_STEEL;
+            if (slot == 11) return GX_PORT_TWIST_UNDERSIDE;
+            if (slot == 41) return GX_PORT_TWIST_DECK;
+        } else {
+            if (slot == (course == 3 ? 12 : 5)) return GX_PORT_TWIST_BARRIER;
+            if (slot == (course == 3 ? 75 : 13)) return GX_PORT_TWIST_DECK;
+            if (slot == 15) return GX_PORT_TWIST_RED;
+            if (slot == 16) return GX_PORT_TWIST_STEEL;
+            if (course == 3 && slot == 18) return GX_PORT_TWIST_UNDERSIDE;
+            if (course == 36 && slot == 33) return GX_PORT_TWIST_GRATE;
+        }
+    } else if (course == 1 && strcmp(name, "POWER_UP") == 0 && slot == 6) {
+        return GX_PORT_TWIST_CHARGE;
+    } else if (course != 1 && strncmp(name, "RECOVER", 7) == 0) {
+        if (slot == (course == 3 ? 28 : 22)) return GX_PORT_TWIST_CHARGE;
+        if (slot == (course == 3 ? 13 : 2)) return GX_PORT_TWIST_CHARGE_BASE;
+    }
+    return GX_PORT_TWIST_NONE;
+}
+
+static void stage_tag_course(Gma* gma, s32 course) {
+    if (!gma || !cx_course_mute_city(course)) return;
+    for (u32 i = 0; i < gma->model_count; i++) {
+        GmaModelEntry* entry = &gma->models[i];
+        if (!entry->model || !entry->name) continue;
+        for (u32 j = 0; j < entry->model->tex_count; j++) {
+            GmaTexture* tex = &gma_model_textures(entry->model)[j];
+            GXPortTwistMaterial kind = stage_course_material(course, entry->name, tex->tpl_index, j);
+            if (tex->tex_obj && kind != GX_PORT_TWIST_NONE) {
+                GXPortSetTwistMaterial(tex->tex_obj, kind);
+            }
+        }
+    }
+}
+
 /* "stage_load": unless `course` is loaded, frees the stage (stage_free) and loads the models of course
  * `course` (streamed from ARAM), its collision data and live camera tables; then loads its background (unless
  * s_stage_keep_bg), links the collision objects to the stage, race and background models and restarts the
@@ -3014,6 +3078,8 @@ void stage_load(s32 course) {
             s_stage_tpl = mdlload_tpl_lz_stream(tpl_name);
             s_stage_tpl_size = avdisp_get_tpl_size(s_stage_tpl);
             s_stage_gma = mdlload_gma_lz_stream(gma_name, s_stage_tpl);
+            if (cx_course_other(course)) cx_surfaces_prepare(course, s_stage_gma);
+            else stage_tag_course(s_stage_gma, course);
             s_stage_gma_vtx_size = avdisp_get_gma_vtx_size(s_stage_gma);
             /* port: never read by the game; silences -Wunused-but-set-global */
             (void)s_stage_tpl_size;
@@ -3031,6 +3097,9 @@ void stage_load(s32 course) {
         gma_vars[2] = &g_bg_gma;
     }
     coli_course_link_models(gma_vars);
+    cx_venues_prepare(course, s_stage_keep_bg ? NULL : g_bg_gma, s_stage_gma);
+    if (cx_course_mute_city(course)) cx_twist_geometry_prepare(course);
+    else if (cx_course_other(course)) cx_verges_prepare(course);
     s_stage.course = course;
     s_stage_keep_bg = 0;
     stage_restart();

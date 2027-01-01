@@ -18,6 +18,7 @@ void record_clear(const Rect& r, bool color, bool alpha, bool depth, const uint8
 void record_copy_tex(const EfbCopy& c, TexId id);
 // The shadow pass (0.4.0, gx_state.cpp): Backend::begin_pass(mult, r) (mult > 1) or end_pass (mult 0) at this point.
 void record_pass(int mult, const Rect& r);
+void record_reflection(uint32_t phase);
 // A display copy ends the current picture's recording (the clear that may follow belongs to the next picture).
 void record_copy_disp(const EfbCopy& c, const void* xfb);
 // Texture destruction while recordings may still draw with the texture: kept until no recording uses it. Returns

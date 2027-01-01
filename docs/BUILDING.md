@@ -124,6 +124,8 @@ ambient occlusion is stored in `COLOR_0`. The renderer calculates reflections fr
 normals, camera and course lights. Preserve the `extras.cxSurface` IDs and `TEXCOORD_0` values
 when editing. The latter identify the part, lamp number or radial position on a boost lens.
 On the fixed energy bar, U runs from 0 at the empty end to 1 at the full end and V stays at 0.
+On the painted canopy rim, U follows the rolled edge. On the other stationary trim it stores
+local occlusion for reflections. The dashboard, rim and fixed steering mount share one draw batch.
 For `Canopy glass`, preserve alpha mode `BLEND` and the two folds at U = ±1. The shader uses
 the glass normals and the position of those folds to place reflections.
 Keep the `Steering controls`, `Strafe left` and `Strafe right` nodes in the same pivot frame.

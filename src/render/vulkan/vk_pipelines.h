@@ -33,7 +33,32 @@ constexpr int kPipelineKeyLayout = 1;
 // nothing, so masks 1..7 are made) live in the same table as the GX keys and are pre-built by the same worker: the
 // table's slot kPipelineKeyCount + mask. kPipelineSlots: the table's size.
 constexpr uint32_t kClearMaskCount = 8;
-constexpr uint32_t kPipelineSlots = kPipelineKeyCount + kClearMaskCount;
+constexpr uint32_t kFirstVariant = kPipelineKeyCount + kClearMaskCount;
+#ifdef __APPLE__
+// Compact, prebuilt specializations after the normal and clear slots. No new
+// learned keys. A slot uses exactly its parent key's depth and blend state.
+enum class Fragment : uint32_t { General, Surface, Plain, Cockpit, Indirect, Sprite, Venue };
+struct Variant {
+  uint32_t key;
+  Fragment fragment;
+};
+inline constexpr Variant kVariants[] = {
+    {0x5c2c4, Fragment::Surface}, {0x5c0c4, Fragment::Surface}, {0x44094, Fragment::Surface},
+    {0x440c4, Fragment::Surface}, {0x5c2c4, Fragment::Plain},   {0x5c0c4, Fragment::Plain},
+    {0x4c2c4, Fragment::Plain},   {0x4c0c4, Fragment::Plain},   {0x5c014, Fragment::Surface},
+    {0x44000, Fragment::Cockpit}, {0x442c4, Fragment::Cockpit},
+    {0x5c2c4, Fragment::Indirect}, {0x5c0c4, Fragment::Indirect}, {0x44094, Fragment::Indirect},
+    {0x5c2c4, Fragment::Venue},   {0x5c0c4, Fragment::Venue},   {0x5c094, Fragment::Plain},
+    {0x44094, Fragment::Sprite},  {0x440c4, Fragment::Sprite},
+    {0x4c0c4, Fragment::Sprite},  {0x4c094, Fragment::Sprite},  {0x4c2c4, Fragment::Sprite},
+    {0x4c000, Fragment::Sprite},  {0x5c0c4, Fragment::Sprite},  {0x5c2c4, Fragment::Sprite},
+    {0x440c4, Fragment::Indirect}, {0x4c0c4, Fragment::Indirect}, {0x4c2c4, Fragment::Indirect},
+};
+constexpr uint32_t kPipelineSlots = kFirstVariant + sizeof kVariants / sizeof *kVariants;
+uint32_t draw_slot(uint32_t key, const VertexUniforms& vu, const PixelUniforms& pu);
+#else
+constexpr uint32_t kPipelineSlots = kFirstVariant;
+#endif
 constexpr uint32_t clear_pipeline_slot(uint32_t mask) { return kPipelineKeyCount + (mask & (kClearMaskCount - 1)); }
 
 // Edge smoothing (docs/RENDERER.md "Edge smoothing"): the EFB's samples per pixel and whether every sample is shaded

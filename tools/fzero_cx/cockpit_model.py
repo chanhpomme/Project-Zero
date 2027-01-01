@@ -43,9 +43,11 @@ SURFACES = {
     "Recess": (14, (9, 10, 14), .03, .85, 0),
     "Silkscreen": (15, (243, 244, 246), .03, .55, 0),
     "Sapphire windscreen": (16, (52, 97, 143), 0, .10, .82),
+    "Enamel fairing": (17, (16, 54, 138), .58, .24, .81),
+    "Dash top": (18, (40, 47, 59), .33, .50, .20),
 }
 (SHELL, ALLOY, GLASS, RUBBER, GRIP, GOLD, DOME, ENERGY, CARBON, TITANIUM,
- GREEN, SPEED, RECESS, WHITE, WINDSCREEN) = SURFACES
+ GREEN, SPEED, RECESS, WHITE, WINDSCREEN, FAIRING, DECK) = SURFACES
 PADDLES = ("Strafe left", "Strafe right")
 
 
@@ -146,7 +148,7 @@ def windscreen():
         half = .1094 + .0006*t
         lip = .0649 - .2783*t
         crown = .0086 * 4*t*(1-t)
-        side_width = .22 - .055*t
+        side_width = .36 - .10*t*t
         half_row = []
         for j in range(15):
             # A shallow arch flows into the two more steeply raked sides.
@@ -156,8 +158,12 @@ def windscreen():
             else:
                 u = (j-6)/8
                 x = half + side_width*u
-                y = lip - side_width*u*(1.22 + .20*u)
-            half_row.append((x, c*y+s*depth, s*y-c*depth))
+                y = lip
+            # Extend the two side facets above the new outer rails. The
+            # renderer mirrors the panel around this plane in eye space.
+            # Turn the very edge down into the sill, out of the side view.
+            drop = .20 if j == 14 else 0
+            half_row.append((x, c*y+s*depth-.17*max(0, x-half)-drop, s*y-c*depth))
         points = [(-x,y,z) for x,y,z in half_row[:0:-1]] + half_row
         # U measures the lateral distance in units of the centre pane half-width.
         row = [(p, (p[0]/half, t)) for p in points]
@@ -293,7 +299,15 @@ def export(path):
             # the dome radius * 640/2048. On a grip it selects the groove lip.
             if finish != WINDSCREEN:
                 group = 0.5 if mesh.surface == wheel else 0.0
-                uv = [(u if finish in (ENERGY, SPEED, DOME, GRIP) else 0.0, group) for u, _ in uv]
+                if finish == FAIRING:
+                    # Distance around the clear-coated outer bead.
+                    uv = [(u, group) for u, _ in uv]
+                elif not group and finish not in (ENERGY, GREEN):
+                    # Occlusion for the reflected light on stationary trim.
+                    # Legacy exports had zero in this slot (fully exposed).
+                    uv = [(1-ao[pos,normal], group) for pos,normal in zip(p,n)]
+                else:
+                    uv = [(u if finish in (ENERGY, SPEED, DOME, GRIP) else 0.0, group) for u, _ in uv]
             colours = [(ao[pos,normal] if ao is not None else 1.0,)*3 for pos,normal in zip(p,n)]
             attrs = {"POSITION": attribute(p,"VEC3"), "COLOR_0": attribute(colours,"VEC3"), "NORMAL": attribute(n,"VEC3"),
                      "TANGENT": attribute(t,"VEC4"), "TEXCOORD_0": attribute(uv,"VEC2")}

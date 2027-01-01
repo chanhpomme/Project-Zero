@@ -156,6 +156,95 @@ uint32_t pipeline_key(const RasterState& rs) {
 }
 
 #ifdef __APPLE__
+// A small subset of GX programs accounts for most shaded pixels on the
+// circuits. Match the packed TEV operations, not texture IDs or track names.
+// Writes target PREV except for a paired REG2 mask. Keep the interpreter for other programs.
+// Bits 25..31 of the order are CX tags, not combiner instructions.
+static bool surface_tev(const PixelUniforms& pu) {
+  if (pu.misc[0] < 1 || pu.misc[0] > 4 || pu.misc[1] > 2) return false;
+  for (uint32_t i = 0; i < 4; ++i)
+    if (pu.swap[0][i] != i) return false;
+
+  for (uint32_t i = 0; i < pu.misc[0]; ++i) {
+    const auto& s = pu.stage[i];
+    const uint32_t order = s[2] & 0x1ffffffu;
+    // Rain reserves a coordinate for the indirect lookup before the ripple layer.
+    const uint32_t coord = i + (s[3] == 0xda208 ? 1u : 0u);
+    if ((order & 15) != coord || ((order >> 4) & 15) >= 8) return false;
+    // Static matrices 0/1 only. No add-previous, bump alpha or dynamic scaling.
+    if (s[3] && ((s[3] & 3) >= pu.misc[1] ||
+                 (s[3] != 0x200 && s[3] != 0x270 && s[3] != 0x401 && s[3] != 0xda208))) return false;
+    if (i == 0) {
+      // Raster 0, no channel swaps except a texture alpha mask in swap 1.
+      if ((order & 0x600700) || (order >> 23) > 1) return false;
+      if (s[0] != 0x8fa8f && s[0] != 0x8f28f && s[0] != 0x8ac8f && s[0] != 0x82fff &&
+          s[0] != 0x8afff && s[0] != 0x88fff) return false;
+      if (s[1] != 0x80bff && s[1] != 0x803ff && s[1] != 0x80f67 && s[1] != 0x80e67) return false;
+      continue;
+    }
+    if (s[0] == 0x80fff && s[1] == 0x80e27 && (order >> 23) == 1) continue;  // alpha mask
+    // A detail mask written to REG2 must be consumed by the very next
+    // stage. No other accepted operation reads or writes that register.
+    if (s[0] == 0xc8fe8f && s[1] == 0xc801ff && (order >> 23) == 0 && ((order >> 11) & 31) == 13) {
+      if (i + 1 == pu.misc[0] || pu.stage[i + 1][0] != 0x8068f) return false;
+      continue;
+    }
+    if (s[1] != 0x801ff || (order >> 23) != 0) return false;
+    if (s[0] == 0x8068f && pu.stage[i - 1][0] == 0xc8fe8f) continue;
+    if (s[0] == 0x80e8f && ((order >> 11) & 31) == 12) continue;  // add texture * K0
+    // Only the signed addition can leave the 8-bit range. Its paired
+    // subtraction consumes the full result before clamping back to 8 bits.
+    if (s[0] == 0x00ff8 && i + 1 < pu.misc[0] && pu.stage[i + 1][0] == 0xc0ff8) continue;
+    if (s[0] == 0xc0ff8 && pu.stage[i - 1][0] == 0x00ff8) continue;
+    if (s[0] != 0x8f08f && s[0] != 0x80c8f && s[0] != 0x8f980) return false;
+  }
+  return true;
+}
+
+// Untextured colour, two-colour sprites, K0-tinted flares and the
+// two-stage K2 glare overlay. All use coordinate zero if textured.
+static bool sprite_tev(const PixelUniforms& pu) {
+  const auto& s = pu.stage[0];
+  if (pu.misc[1] || s[3]) return false;
+  for (uint32_t i = 0; i < 4; ++i)
+    if (pu.swap[0][i] != i) return false;
+  if (pu.misc[0] == 1) {
+    if (s[2] == 0x1c60ff) return s[0] == 0x8afff && s[1] == 0x80bff;
+    return (s[2] & 0x1ffffffu) == 0x1c6700 &&
+           ((s[0] == 0x8482f && s[1] == 0x8050f) ||
+            ((s[0] == 0x8efff || s[0] == 0x8fcef || s[0] == 0x8f8ef) && s[1] == 0x80f37) ||
+            (s[0] == 0x8fe8f && s[1] == 0x80fa7));
+  }
+  const auto& t = pu.stage[1];
+  // The K2 multiply reads PREV and K2 only. The texture swap selector
+  // left over from a previous mask cannot affect either of those inputs.
+  return pu.misc[0] == 2 && s[0] == 0x8f28f && s[1] == 0x803ff && s[2] == 0x1c6010 &&
+         t[0] == 0x8fe0f && t[1] == 0x80f87 && (t[2] & ~(3u << 23)) == 0x1e77ff && !t[3];
+}
+
+uint32_t draw_slot(uint32_t key, const VertexUniforms& vu, const PixelUniforms& pu) {
+  Fragment fragment;
+  if (pu.efb[2] == gx::kCockpitMaterial) {
+    fragment = Fragment::Cockpit;
+  } else {
+    if (pu.efb[2] != 0 || vu.counts[3]) return key;
+    if (surface_tev(pu)) {
+      const uint32_t order = pu.stage[0][2];
+      const uint32_t tag = (order & 255) == 0x10 ? (order >> 25) & 31 : 0;
+      if (pu.misc[1]) fragment = Fragment::Indirect;
+      else if (tag >= GX_PORT_CIRCUIT_SKY && (key == 0x5c2c4 || key == 0x5c0c4)) fragment = Fragment::Venue;
+      else fragment = tag ? Fragment::Surface : Fragment::Plain;
+    } else if (sprite_tev(pu)) {
+      fragment = Fragment::Sprite;
+    } else {
+      return key;
+    }
+  }
+  for (uint32_t i = 0; i < kPipelineSlots - kFirstVariant; ++i)
+    if (kVariants[i].key == key && kVariants[i].fragment == fragment) return kFirstVariant + i;
+  return key;
+}
+
 // (vk_pipelines.h)
 bool inverts_destination(const RasterState& rs) {
   return (rs.blend_type & 3u) == GX_BM_LOGIC && (rs.logic_op & 15u) == GX_LO_INV && !rs.dst_alpha;
@@ -301,6 +390,10 @@ bool write_learned_keys(const std::string& path, const std::vector<uint32_t>& ke
 // ---- the pipelines -------------------------------------------------------------------------------------------------
 
 VkPipeline VulkanBackend::make_gx_pipeline(uint32_t key, uint32_t mode, VkResult& result) {
+#ifdef __APPLE__
+  const Variant variant = key >= kFirstVariant ? kVariants[key - kFirstVariant] : Variant{key, Fragment::General};
+  key = variant.key;
+#endif
   const RasterState rs = pipeline_key_state(key);
   VkPipelineShaderStageCreateInfo st[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO},
                                            {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
@@ -328,9 +421,9 @@ VkPipeline VulkanBackend::make_gx_pipeline(uint32_t key, uint32_t mode, VkResult
 #endif
   st[1].pName = "main";
 #ifdef __APPLE__
-  const VkBool32 alpha_test = rs.alpha_test;  // gx.frag kAlphaTest
-  const VkSpecializationMapEntry alpha_test_entry{0, 0, sizeof alpha_test};
-  const VkSpecializationInfo constants{1, &alpha_test_entry, sizeof alpha_test, &alpha_test};
+  const uint32_t values[] = {rs.alpha_test, static_cast<uint32_t>(variant.fragment)};
+  const VkSpecializationMapEntry entries[] = {{0, 0, sizeof(uint32_t)}, {1, sizeof(uint32_t), sizeof(uint32_t)}};
+  const VkSpecializationInfo constants{2, entries, sizeof values, values};
   st[1].pSpecializationInfo = &constants;
 #endif
 
@@ -452,8 +545,9 @@ VkPipeline VulkanBackend::make_gx_pipeline(uint32_t key, uint32_t mode, VkResult
 }
 
 VkPipeline VulkanBackend::make_pipeline(uint32_t mode, uint32_t slot, VkResult& result) {
-  return slot < kPipelineKeyCount ? make_gx_pipeline(slot, mode, result)
-                                  : make_clear_pipeline(slot - kPipelineKeyCount, mode, result);
+  if (slot >= kPipelineKeyCount && slot < kFirstVariant)
+    return make_clear_pipeline(slot - kPipelineKeyCount, mode, result);
+  return make_gx_pipeline(slot, mode, result);
 }
 
 void VulkanBackend::publish_pipeline(uint32_t mode, uint32_t slot, VkPipeline p) {
@@ -484,7 +578,7 @@ VkPipeline VulkanBackend::pipeline_slow(uint32_t slot) {
     Timing& tm = timing_mut();
     tm.pipelines++;
     tm.pipeline_ns += ns;
-    if (slot >= kPipelineKeyCount) return p;  // a clear pipeline: in no key list
+    if (slot >= kPipelineKeyCount) return p;  // clears and specializations are never learned
     const uint32_t key = slot;
     if (!pipe_keys_out_.empty()) {  // development: the keys the game uses
       const PipeWrite w{key, stats().frames, false};
@@ -604,6 +698,13 @@ bool VulkanBackend::start_pipelines() {
   for (size_t i = pipe_clear_end_, n = pipe_prebuild_.size(); i < n; i++)
     if (const uint32_t k = pipe_prebuild_[i] | kKeepsAllPixels; !pipe_listed_[k])
       pipe_listed_[k] = 1, pipe_prebuild_.push_back(k);
+  // Additional no-discard states observed on the way into a CX cockpit lap,
+  // in first-use order. In particular 0x440c4 can stall the first bend while
+  // MoltenVK compiles the full material shader on a fresh save.
+  constexpr uint32_t cockpit_keys[] = {0x5c000, 0x44294, 0x5c014, 0x442c4, 0x44000, 0x440c4};
+  for (uint32_t k : cockpit_keys)
+    if (k < kPipelineKeyCount && !pipe_listed_[k]) pipe_listed_[k] = 1, pipe_prebuild_.push_back(k);
+  for (uint32_t slot = kFirstVariant; slot < kPipelineSlots; ++slot) pipe_prebuild_.push_back(slot);
 #endif
   pipe_from_list_ = pipe_prebuild_.size();
   pipe_learn_path_.clear();
@@ -644,7 +745,7 @@ bool VulkanBackend::start_pipelines() {
   pass_no_wait_ = pass_wait && std::strcmp(pass_wait, "0") == 0;
   // edge smoothing on and a higher shadow quality already (the graphics API switched in the launcher): sample mode 0's
   // keys for the shadow pass right after the EFB's mode's (the worker's loop: pipe_mode0_wanted_)
-  if (samples_ > 1 && shadow_quality() > 1 && !pipe_prebuild_.empty() && pipe_mode_ != 0) {
+  if (samples_ > 1 && (shadow_quality() > 1 || GXPortTwistRoadEnabled()) && !pipe_prebuild_.empty() && pipe_mode_ != 0) {
     pipe_tables_[0].reset(new std::atomic<VkPipeline>[kPipelineSlots]());
     pipe_states_[0].reset(new std::atomic<uint8_t>[kPipelineSlots]());
     pipe_mode0_wanted_ = true;
@@ -841,25 +942,25 @@ void VulkanBackend::want_mode0_pipelines() {
   pipe_cv_.notify_all();
 }
 
-// The shadow pass draws with sample mode 0's pipelines (vk_shadowpass.cpp): while the EFB is multisampled and the
-// shadow quality is above Normal, the worker must have made them before the next pass (unless it has stopped). Game
-// thread.
-bool VulkanBackend::mode0_wanted_for_shadows() const {
-  return samples_ > 1 && shadow_quality() > 1 && pipe_worker_running_ && !pipe_prebuild_.empty() &&
+// Both enhanced circuits and higher quality shadows draw single-sampled
+// passes under MSAA. Start the worker during the title sequence so the
+// first track (including an attract race) can already use its mirror.
+bool VulkanBackend::mode0_wanted_for_passes() const {
+  return samples_ > 1 && (shadow_quality() > 1 || GXPortTwistRoadEnabled()) && pipe_worker_running_ && !pipe_prebuild_.empty() &&
          !pipe_stop_.load(std::memory_order_relaxed) && !pipe_mode_built_[0].load(std::memory_order_acquire);
 }
 
 // Asks the worker for them as soon as they are needed: once a frame (copy_to_display), from the in-game menu's wait
 // (pipelines_pending: a shadow quality raised in the menu) and at a pass (begin_pass); again when a switch of the edge
 // smoothing stopped the worker's pass for them before its end.
-void VulkanBackend::ask_mode0_for_shadows() {
-  if (!mode0_wanted_for_shadows()) return;
+void VulkanBackend::ask_mode0_for_passes() {
+  if (!mode0_wanted_for_passes()) return;
   if (pipe_mode0_wanted_.load() || pipe_mode0_running_.load()) return;  // (asked, or being made)
   want_mode0_pipelines();
 }
 
 bool VulkanBackend::pipelines_pending() {
-  ask_mode0_for_shadows();  // (a shadow quality raised in the in-game menu: the menu waits for them too)
+  ask_mode0_for_passes();  // (a shadow quality raised in the in-game menu: the menu waits for them too)
   return pipelines_pending_now();
 }
 
@@ -869,7 +970,7 @@ bool VulkanBackend::pipelines_pending_now() {
   if (!pipe_prebuild_.empty() && !pipe_mode_built_[pipe_wanted_mode_].load(std::memory_order_acquire) &&
       !pipe_done_.load(std::memory_order_acquire))
     return true;
-  if (mode0_wanted_for_shadows()) return true;  // the shadow pass's (sample mode 0 under a multisampled EFB)
+  if (mode0_wanted_for_passes()) return true;  // sample mode 0 under a multisampled EFB
   return post_aa_pending();  // (vk_postaa.cpp)
 }
 

@@ -30,7 +30,8 @@ dump hotkeys_changed
 click page.fzero_cx
 expect-page fzero_cx
 expect-restart 0
-# Both the camera and recharge options work with the original machines.
+# Course, camera and recharge options work with the original machines.
+click fzero_cx.twist_road
 click fzero_cx.cockpit_view
 dump cockpit_boost
 click fzero_cx.cockpit_boost
@@ -41,6 +42,8 @@ save
 expect-file settings.ini cockpit_view = 1
 expect-file settings.ini cockpit_boost = 0
 expect-file settings.ini energy_recharge = combined
+expect-file settings.ini twist_road = 1
+click fzero_cx.twist_road
 click fzero_cx.cockpit_boost
 click fzero_cx.cockpit_view
 click fzero_cx.energy_recharge
@@ -49,6 +52,7 @@ save
 expect-file settings.ini cockpit_view = 0
 expect-file settings.ini cockpit_boost = 1
 expect-file settings.ini energy_recharge = rings
+expect-file settings.ini twist_road = 0
 click fzero_cx.energy_recharge
 click fzero_cx.energy_recharge.sweep
 save

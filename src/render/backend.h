@@ -22,6 +22,9 @@ namespace fzgx::render {
 using TexId = uint32_t;  // 0 = none
 using BufId = uint32_t;  // static buffers (Backend::create_static_buffer); 0 = none
 
+enum class PassKind { Shadow, Reflection };
+constexpr int kReflectionTarget = 2;  // 0 and 1 belong to the game and replay shadow passes
+
 enum class Topology : uint8_t { Triangles, Lines, Points };
 
 // SamplerDesc::max_lod: no limit (VK_LOD_CLAMP_NONE); the texture's last level is the limit.
@@ -74,6 +77,13 @@ inline int efb_scale_x(int scale_y, float wide_aspect) {
   return std::clamp(sx, scale_y, std::min(kMaxScaleX, 4 * scale_y));
 }
 
+// An optional receipt for drawing the same geometry again with a different
+// camera. Only meaningful in the issuing backend's current upload buffer.
+struct StreamSlice {
+  uint64_t generation = 0;
+  uint64_t vertices = 0, indices = 0;
+};
+
 struct DrawCall {
   RasterState rs;
   const GpuVertex* vertices = nullptr;
@@ -94,6 +104,7 @@ struct DrawCall {
   // (which stay valid for one without).
   BufId buf = 0;
   uint32_t buf_first_vertex = 0, buf_first_index = 0;
+  StreamSlice* stream = nullptr;  // borrowed for draw() only, CPU data stays valid as a fallback
 };
 
 struct EfbCopy {
@@ -116,7 +127,12 @@ struct EfbCopy {
   // and the EFB has the RGBA6 format. The copy shader's flags bits 5 and 6.
   bool six_bit = false;
   bool dither = false;
+  bool twist_lighting = false;  // bit 7, display only. Replayed with the picture it belongs to.
+  float reflection_near = 0;    // For mirrors, pack inverse view depth in the alpha channel.
+  bool cockpit_light = false;   // Fixed-size, linear light capture before drawing the cabin.
 };
+
+constexpr int kCockpitLightWidth = 512, kCockpitLightHeight = 256;
 
 class Backend {
  public:
@@ -193,11 +209,10 @@ class Backend {
   virtual void drop_samplers() {}
   // The most anisotropic filtering the GPU offers (1: none).
   virtual int max_anisotropy() const { return 1; }
-  // The shadow pass (render.h set_shadow_quality, gx.h GXPortPassBegin / GXPortPassEnd): from begin_pass until
-  // end_pass the draws, clears and texture copies go to a separate single-sample target `mult` times the internal
-  // resolution of the native rectangle `native` (the main EFB keeps its contents). Called only with mult > 1; false:
-  // not supported (the pass draws into the EFB as at mult 1), or not yet: take_pass_redraw.
-  virtual bool begin_pass(int /*mult*/, const Rect& /*native*/) { return false; }
+  // Until end_pass, draws and copies use a separate single-sample target. For shadows (GXPortPassBegin)
+  // mult scales the internal resolution and the game's clears propagate to the EFB. For reflections it
+  // scales the native rectangle directly and the EFB stays intact. False if unsupported or still preparing.
+  virtual bool begin_pass(int /*mult*/, const Rect& /*native*/, PassKind = PassKind::Shadow) { return false; }
   virtual void end_pass() {}
   // render.h take_shadow_redraw: true once after begin_pass declined a pass only for a while (Vulkan in a player's
   // window: its single-sample pipelines were still being made by the worker thread) and the pass can run now; the

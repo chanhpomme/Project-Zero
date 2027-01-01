@@ -7,6 +7,12 @@
 
 namespace fzgx::render {
 
+// PixelUniforms::efb[2] selects a CX material in both the front end and the backend.
+namespace gx {
+constexpr unsigned kCockpitMaterial = 1u | 256u;
+constexpr unsigned kInstrumentMaterial = 1u | 128u;
+}  // namespace gx
+
 // One vertex as decoded from immediate mode / display lists / vertex arrays.
 struct GpuVertex {
   float pos[3];

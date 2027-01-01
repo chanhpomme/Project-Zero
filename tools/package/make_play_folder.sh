@@ -290,6 +290,10 @@ cp "$app/$exe" "$app/SDL3.dll" "$out/"
 if [ "$release" = 0 ] && { [ -f "$app/fzero-cx/blue-falcon.cx" ] || [ -f "$app/fzero-cx/cockpit.cx" ]; }; then
   mkdir -p "$out/fzero-cx"
   cp "$app/fzero-cx/"* "$out/fzero-cx/"
+elif [ -f "$app/fzero-cx/twist-night.png" ]; then
+  # The course art is independent of the optional local model exports.
+  mkdir -p "$out/fzero-cx"
+  cp "$app/fzero-cx/twist-night.png" "$app/fzero-cx/twist-district.png" "$out/fzero-cx/"
 fi
 # the program file of the versions before 0.1.9 (the data, save and symbols folders stay)
 if [ "$release" = 0 ] && [ -f "$out/fzgx.exe" ]; then

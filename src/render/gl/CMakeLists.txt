@@ -25,10 +25,12 @@ set(FZGX_GL_SHADER_PATHS)
 foreach(sh IN LISTS FZGX_GL_SHADER_FILES)
   string(REPLACE "." "_" n ${sh})
   set(inc ${FZGX_GL_SHADER_OUT}/gl_${n}.inc)
-  # GL and Vulkan share the optional car material. Check the same expanded source that the driver receives.
+  # GL and Vulkan share the optional CX materials. Check the same expanded source that the driver receives.
   set(deps)
   if(sh MATCHES "^gx.*[.]frag$")
-    list(APPEND deps ${FZGX_SHADER_SRC}/cx_material.glsl)
+    list(APPEND deps ${FZGX_CX_SHADER_DEPS})
+  elseif(sh STREQUAL "copy.frag")
+    list(APPEND deps ${FZGX_SHADER_SRC}/cx_lens.glsl)
   endif()
   add_custom_command(OUTPUT ${inc} ${FZGX_GL_EXPANDED}/${sh}
     COMMAND ${CMAKE_COMMAND} -DIN=${FZGX_GL_SHADER_SRC}/${sh} -DOUT=${inc}

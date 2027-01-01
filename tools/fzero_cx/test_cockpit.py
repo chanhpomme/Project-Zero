@@ -66,6 +66,62 @@ class CockpitTest(unittest.TestCase):
         vertices, _ = self.batches[-1, -1, -1, 0]
         self.assertTrue(all(v[1] < 0 and v[11] == 0 for v in VERTEX.iter_unpack(vertices)))
 
+    def test_sills_return_toward_seat(self):
+        vertices, _ = self.batches[-1, -1, -1, 0]
+        # Track the outer edge in metres as it comes back toward the seat.
+        # A horizontal dashboard extension would keep widening at the sides.
+        for side in (-1, 1):
+            edge = [(side*x, -z, side*cockpit.FOCUS*x/-z, 524.5 + cockpit.FOCUS*y/z)
+                    for x, y, z, *_ in VERTEX.iter_unpack(vertices) if side*x > .39]
+            self.assertTrue(edge)
+            # Follow the inside lip at its exact stations. A wider search
+            # would also pick up the raised windscreen frame beyond it.
+            for offset, top, depth in ((693, 732, .40), (876, 837, .32), (1123, 1008, .25)):
+                section = [(y, d, x) for x, d, u, y in edge if abs(u-offset) < .05]
+                self.assertTrue(section)
+                y, d, x = min(section)
+                self.assertAlmostEqual(x, .405, delta=.015)
+                self.assertAlmostEqual(y, top, delta=14)
+                self.assertAlmostEqual(d, depth, delta=.015)
+
+    def test_coaming_depth_and_side_coverage(self):
+        vertices, _ = self.batches[-1, -1, -1, 0]
+        dash = list(VERTEX.iter_unpack(vertices))
+        paint = cockpit.SURFACES[cockpit.FAIRING][0]
+        lights = cockpit.SURFACES[cockpit.GREEN][0]
+        for side in (-1, 1):
+            # The far lip behind the lamps must have a visible top surface,
+            # separated from the fascia by at least 15 cm in depth.
+            outer = [(side*v[0], v[1], -v[2]) for v in dash if v[-1] == paint and side*v[0] > 0]
+            depth = max(d for x, y, d in outer if .26 < x < .30)
+            self.assertGreater(depth - max(-v[2] for v in dash if v[-1] == lights and side*v[0] > 0), .15)
+            self.assertLess(max(x for x, y, d in outer), .47)
+            # At the widest view, even leaning toward this rail and sitting
+            # back against the seat must leave its end below the frame.
+            end = [(y,d) for x,y,d in outer if x > .43 and d < .15]
+            self.assertTrue(end)
+            self.assertTrue(all(-y*cockpit.FOCUS/(d+.014) > 524.5 for y,d in end))
+
+    def test_instrument_recesses(self):
+        vertices, _ = self.batches[-1, -1, -1, 0]
+        # Compare heights along the local sightlines so the tilted panel
+        # itself doesn't count toward the thickness of the instrument hood.
+        trim = cockpit.SURFACES[cockpit.ALLOY][0]
+        lens = cockpit.SURFACES[cockpit.GLASS][0]
+        # Stop just inside the fasteners at x=92 and x=385 on the left,
+        # and their mirrored positions on the right.
+        for centre, span, top, bottom, clearance in ((750, 110, 570, 590, 9),
+                                                      (235, 130, 778, 849, 14),
+                                                      (1265, 130, 778, 849, 14)):
+            heights = {trim: [], lens: []}
+            for v in VERTEX.iter_unpack(vertices):
+                x = 750 - cockpit.FOCUS*v[0]/v[2]
+                y = 524.5 + cockpit.FOCUS*v[1]/v[2]
+                if abs(x-centre) < span and top < y < bottom and v[-1] in heights:
+                    heights[v[-1]].append(cockpit.dash(x,y) + 1000*v[2])
+            self.assertAlmostEqual(max(heights[lens]), 8, places=3)
+            self.assertGreater(min(heights[trim])-max(heights[lens]), clearance)
+
     def test_windscreen_folds(self):
         vertices, _ = self.batches[-1, -1, -1, BLEND]
         pane = list(VERTEX.iter_unpack(vertices))
@@ -78,11 +134,17 @@ class CockpitTest(unittest.TestCase):
             for x, y, z, *_ in fold:
                 self.assertAlmostEqual(y/-z, .65449*abs(x)/-z - .28192, delta=.004)
             self.assertTrue(any(side*v[10] > 1.5 for v in pane))
+            # Cabin::finish reflects the live console in this plane. Exclude
+            # the arched centre and the outer return into the sill.
+            mirror = [(x, y, z) for x, y, z, *_ in pane if .110 < side*x < .33]
+            self.assertTrue(mirror)
+            for x, y, z in mirror:
+                self.assertAlmostEqual(.17*abs(x) + y - .28192*z, (.65449+.17)*.1097, delta=.0004)
 
     def test_surface_data(self):
         self.assertNotIn("images", self.model.doc)
         tags = {v[-1] for vertices, _ in self.batches.values() for v in VERTEX.iter_unpack(vertices)}
-        self.assertEqual(tags, set(range(1, 17)) - {11})
+        self.assertEqual(tags, {surface[0] for surface in cockpit.SURFACES.values()})
         for mesh in self.model.doc["meshes"]:
             for part in mesh["primitives"]:
                 attrs = part["attributes"]

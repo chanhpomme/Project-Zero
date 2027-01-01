@@ -12,6 +12,8 @@ set_target_properties(fzgx PROPERTIES OUTPUT_NAME ProjectZero)
 # Local CX exports are independent. A normal build needs neither the assets nor their conversion tools.
 set(cx_source "${PROJECT_SOURCE_DIR}/out/Blue-Falcon-Race")
 set(cx_assets "${CMAKE_CURRENT_BINARY_DIR}/fzero-cx")
+configure_file("${PROJECT_SOURCE_DIR}/src/render/art/twist-night.png" "${cx_assets}/twist-night.png" COPYONLY)
+configure_file("${PROJECT_SOURCE_DIR}/src/render/art/twist-district.png" "${cx_assets}/twist-district.png" COPYONLY)
 function(fzgx_pack_cx target source output)
   if(NOT EXISTS "${cx_source}/${source}")
     return()

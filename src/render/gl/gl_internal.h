@@ -505,12 +505,12 @@ class GlBackend final : public Backend {
   // EFB's (efb_color_ / efb_depth_; edge smoothing's renderbuffers put aside in pass_ms_), so that draws, clears and
   // copies use them as they would the EFB, at the pass's pixels per native pixel (tsx / tsy); efb_fbo then gives the
   // context's framebuffer object of the pass target (pass_fbo_). [1]: the frame interpolation's replays (replay_).
-  bool begin_pass(int mult, const Rect& native) override;
+  bool begin_pass(int mult, const Rect& native, PassKind kind) override;
   void end_pass() override;
   struct PassTarget {
     Tex color, depth;  // (while a pass is on: the EFB's textures, swapped with these)
   };
-  PassTarget pass_targets_[2];
+  PassTarget pass_targets_[3];  // game shadows, replay shadows, per-view reflection
   MsBuffers pass_ms_;
   struct PassClear {
     Rect r;
@@ -522,8 +522,8 @@ class GlBackend final : public Backend {
   bool pass_on_ = false;
   int pass_which_ = 0;
   int pass_sx_ = 1, pass_sy_ = 1;
-  GLuint pass_fbo_[2][2] = {};           // [context: home_, other_][pass_targets_ index]
-  uint64_t pass_fbo_serial_[2][2] = {};  // Tex::serial of the colour texture attached to each (0: none)
+  GLuint pass_fbo_[2][3] = {};           // [context: home_, other_][pass_targets_ index]
+  uint64_t pass_fbo_serial_[2][3] = {};  // Tex::serial of the colour texture attached to each (0: none)
   int tsx() const { return pass_on_ ? pass_sx_ : scale_x_; }
   int tsy() const { return pass_on_ ? pass_sy_ : scale_y_; }
   GLuint pass_fbo(Ctx& c);           // the context's framebuffer object with the pass target's textures attached

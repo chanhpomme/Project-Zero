@@ -187,6 +187,144 @@ void textured_tev(GXTexObj* obj) {
   GXSetTevOp(GX_TEVSTAGE0, GX_REPLACE);
 }
 
+// A lamp 10 units ahead, 1.25 above the eye. Its virtual image in the y=-1.5
+// plane is at y=-4.25, projecting to row 342. Move the camera across it and
+// check both positions, occlusion and the intermediate view on replay.
+void run_reflection_scene() {
+  ortho_2d();
+  Mtx44 p = {};
+  p[0][0] = p[1][1] = 1;
+  p[2][2] = -1.0f / 999;
+  p[2][3] = -100.0f / 999;
+  p[3][2] = -1;
+  GXSetProjection(p, GX_PERSPECTIVE);
+  render::set_twist_road(true);
+  GXTexObj deck;
+  GXInitTexObj(&deck, g_rgba8, 4, 4, GX_TF_RGBA8, GX_REPEAT, GX_REPEAT, GX_FALSE);
+  GXPortSetTwistMaterial(&deck, GX_PORT_TWIST_DECK);
+  const auto red = [](int x, int y) {
+    return g_img[((size_t)(y * g_scale) * g_w + x * g_scale_x) * 4];
+  };
+  const auto draw = [&](float x, bool tunnel = false, float v = 0.25f) {
+    Mtx view = {{1, 0, 0, x}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+    GXPortInterpView(0, view);
+    GXLoadPosMtxImm(view, GX_PNMTX0);
+    GXPortTwistView(GX_PORT_TWIST_BEGIN);
+    color_only_tev();
+    vtx_pos_clr_tex(true);
+    GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
+    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
+    textured_tev(&deck);
+    GXLoadTexObj(&deck, GX_TEXMAP1);
+    GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP1, GX_COLOR0A0);
+    GXBegin(GX_QUADS, GX_VTXFMT0, 4);
+    for (int i = 0; i < 4; i++) {
+      GXPosition3f32(i == 1 || i == 2 ? 40 : -40, -1.5f, i < 2 ? -40 : -1);
+      // Serial Gaps shares the edge normals of the curved tunnel walls.
+      GXNormal3f32(tunnel ? 0.4472f : 0, tunnel ? 0.8944f : 1, 0);
+      GXColor4u8(255, 255, 255, 255);
+      // Sample the polished face between the recessed copper panel joints.
+      GXTexCoord2f32(tunnel ? 0.436f : 0.5f, tunnel ? 0.375f : v);
+    }
+    GXEnd();
+    color_only_tev();
+    vtx_pos_clr_tex(false);
+    quad(-1.5f, 0.5f, 1.5f, 2, -10, GXColor{255, 0, 0, 255});
+    GXPortTwistView(GX_PORT_TWIST_CITY);
+    GXPortTwistView(GX_PORT_TWIST_TRANSLUCENT);
+    GXPortInterpViewEnd();
+    view[0][3] = 0;
+    GXLoadPosMtxImm(view, GX_PNMTX0);
+    quad(x * 0.2f + 0.1f, -1, x * 0.2f + 0.25f, -0.7f, -2, GXColor{20, 80, 60, 255});
+    GXPortTwistView(GX_PORT_TWIST_RESOLVE);
+    finish_frame();
+  };
+  render::set_interpolation(true);
+  begin_scene("mirror_left");
+  for (int side : {-1, 1}) {
+    if (side > 0) g_scene = "mirror_right";
+    draw(side * 3.0f);
+    const int lamp = 320 + side * 96;
+    expect(lamp, 210, 255, 0, 0, 2, "lamp");
+    expect(lamp + 28, 342, 20, 80, 60, 2, "foreground occludes reflection");
+    expect(120, 140, 10, 20, 30, 0, "mirror clear leaves main view intact");
+    if (g_img.empty()) continue;
+    check(red(lamp, 342) > 85, "lamp is mirrored across the road plane");
+    check(red(640 - lamp, 342) < 50, "no reflection at the opposite position");
+    check(red(lamp, 290) < 50, "no reflection directly under horizon");
+  }
+  g_scene = "mirror_halfway";
+  check(render::present_interpolated(0.5f), "replay halfway between camera positions");
+  check(render::read_last_frame_rgba(g_img, g_w, g_h), "read the interpolated reflection");
+  if (!g_img.empty()) {
+    expect(320, 210, 255, 0, 0, 2, "lamp moves with replay camera");
+    check(red(320, 342) > 85, "reflection moves with replay camera");
+    check(red(224, 342) < 50 && red(416, 342) < 50, "no stale reflections on replay");
+  }
+  render::set_interpolation(false);
+
+  // The lamp must reflect off the metal but disappear over the perforations
+  // even when a mesh writes depth and the TEV alpha test passes both.
+  GXPortSetTwistMaterial(&deck, GX_PORT_TWIST_GRATE);
+  begin_scene("oval_solid");
+  draw(0);
+  if (!g_img.empty()) check(red(320, 342) > 85, "Sonic Oval metal reflects the lamp");
+  alignas(32) static const uint8_t hole[64] = {};
+  GXInitTexObj(&deck, hole, 4, 4, GX_TF_RGBA8, GX_REPEAT, GX_REPEAT, GX_FALSE);
+  GXPortSetTwistMaterial(&deck, GX_PORT_TWIST_GRATE);
+  begin_scene("oval_open");
+  draw(0);
+  if (!g_img.empty()) check(red(320, 342) < 50, "no reflection over Sonic Oval cutouts");
+
+  GXPortSetTwistMaterial(&deck, GX_PORT_TWIST_TUNNEL_DECK);
+  begin_scene("serial_tunnel");
+  draw(0, true);
+  if (!g_img.empty()) {
+    check(red(320, 342) > 55, "Serial Gaps reflects across the flat tunnel floor");
+    check(red(320, 290) < 30, "tunnel lamp stays below the horizon");
+  }
+  // The other venues supply their own palette and surface pattern. Test
+  // against the same lamp with no Mute City textures or panorama loaded.
+  GXPortSetCircuitMaterial(&deck, GX_PORT_CIRCUIT_DECK, 8);
+  begin_scene("lightning_recess");
+  draw(0);
+  const int groove = g_img.empty() ? -1 : red(320, 342);
+  // Loop Cross has eight chevron grooves per plate, three plates per V
+  // repeat. Shift half a groove to test the raised copper face too.
+  begin_scene("lightning_deck");
+  draw(0, false, 0.25f - 0.5f / 24.0f);
+  if (!g_img.empty()) {
+    check(red(320, 342) > red(240, 342) + 60, "copper deck resolves a real light");
+    check(red(240, 342) < 40, "no light outside its footprint");
+    check(groove > 10 && groove < red(320, 342) / 2, "recesses attenuate the same reflection");
+  }
+  GXPortSetCircuitMaterial(&deck, GX_PORT_CIRCUIT_DECK, 35);
+  begin_scene("plant_deck");
+  draw(0);
+  if (!g_img.empty()) check(red(320, 342) > groove + 25, "changing just the archive selects Green Plant");
+  GXPortSetCircuitMaterial(&deck, GX_PORT_CIRCUIT_GRATE, 28);
+  begin_scene("phantom_open");
+  draw(0);
+  if (!g_img.empty()) check(red(320, 342) < 45, "transparent road masks reflection");
+
+  // Keep the layer bound on map 1 and change only the archive. The upper
+  // bit of an AX course number must survive even on a single-stage draw.
+  GXInitTexObjData(&deck, g_rgba8);
+  GXPortSetCircuitMaterial(&deck, GX_PORT_CIRCUIT_DECK, 35);
+  begin_scene("plant_ax");
+  draw(0);
+  const int enhanced = g_img.empty() ? -1 : red(240, 342);
+  render::set_twist_road(false);
+  begin_scene("plant_original");
+  draw(0);
+  if (!g_img.empty()) {
+    check(red(240, 342) == red(320, 342), "disabling circuits removes the mirror");
+    check(red(240, 342) != enhanced, "disabling circuits restores the GX surface");
+  }
+  GXPortSetTwistMaterial(&deck, GX_PORT_TWIST_NONE);
+  ortho_2d();
+}
+
 void run_scenes() {
   ortho_2d();
 
@@ -250,6 +388,32 @@ void run_scenes() {
   GXInitTexObjLOD(&rgba, GX_NEAR, GX_NEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
   GXLoadTexObj(&rgba, GX_TEXMAP0);
   quad(100, 0, 180, 80, 0.0f, GXColor{255, 255, 255, 255}, true, 0, 0, 2, 2);  // repeated twice
+
+  // The same image on two maps. Only the tagged copy used as a first layer receives the sign glow.
+  GXTexObj sign = rgba;
+  GXPortSetTwistMaterial(&sign, GX_PORT_TWIST_SIGN);
+  GXLoadTexObj(&sign, GX_TEXMAP1);
+  GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP1, GX_COLOR0A0);
+  const auto tile = [](float x) { quad(x, 0, x + 80, 80, 0, GXColor{255, 255, 255, 255}, true); };
+  tile(200);
+  render::set_twist_road(true);
+  tile(300);
+  GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+  tile(400);
+  GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP1, GX_COLOR0A0);
+  GXLoadTexObj(&rgba, GX_TEXMAP1);
+  tile(500);
+  // The standalone renderer tests have no CX art folder. Tagged sky textures
+  // fall back to their GX texels while procedural antenna lights still work.
+  GXTexObj sky = rgba;
+  GXPortSetTwistMaterial(&sky, GX_PORT_TWIST_SKY);
+  GXLoadTexObj(&sky, GX_TEXMAP1);
+  quad(200, 100, 280, 180, 0, GXColor{255, 255, 255, 255}, true);
+  GXPortSetTwistMaterial(&sky, GX_PORT_TWIST_BEACON);
+  GXLoadTexObj(&sky, GX_TEXMAP1);
+  quad(300, 100, 380, 180, 0, GXColor{255, 255, 255, 255}, true);
+  render::set_twist_road(false);
+  quad(400, 100, 480, 180, 0, GXColor{255, 255, 255, 255}, true);
   finish_frame();
   expect(5, 5, 0, 0, 0, 0, "I8 texel (0,0)");
   expect(15, 5, 255, 255, 255, 0, "I8 texel (1,0)");
@@ -257,6 +421,13 @@ void run_scenes() {
   expect(105, 5, 0, 0, 200, 0, "RGBA8 texel (0,0)");
   expect(135, 25, 180, 120, 200, 0, "RGBA8 texel (3,2)");
   expect(145, 5, 0, 0, 200, 0, "RGBA8 repeat");
+  expect(205, 5, 0, 0, 200, 0, "Twist Road disabled");
+  expect(305, 5, 0, 0, 206, 2, "Twist Road sign glow");
+  expect(405, 5, 0, 0, 200, 0, "unrelated draw with sign still bound");
+  expect(505, 5, 0, 0, 200, 0, "untagged copy on map 1");
+  expect(205, 105, 0, 0, 200, 0, "missing panorama retains GX sky");
+  expect(340, 140, 255, 255, 255, 0, "CX beacon core");
+  expect(445, 145, 120, 120, 200, 0, "live switch restores beacon texture");
 
   // 5. TEV: konst colour * rasterised colour, then a second stage halving the result
   begin_scene("tev_konst");
@@ -1270,16 +1441,22 @@ void run_post_bench(render::PostAA mode, const char* name) {
 #include "scene_copy_to_memory.cpp"
 // ---- 0.8.1: the EFB alpha's rules (constant destination alpha, copies to RGB5A3)
 #include "scene_alpha_rules.cpp"
+#include "scene_cockpit.cpp"
 
 }  // namespace
 
 int main(int argc, char** argv) {
+  const char* cockpit = nullptr;
   bool wide = false, opengl = false, post_bench = false;
   const char* post = nullptr;  // "--post fxaa|smaa": only the post-process smoothing scenes (run_post_scenes)
   // 0.4.0: "--textures", "--shadow", "--window", "--console-colour", "--v040-all", "--present-bench"; 0.6.0:
   // "--copy-to-memory", "--copy-to-memory-bench" (each runs only its own scenes)
   std::string v040;
   for (int i = 1; i < argc; i++) {
+    if (std::strcmp(argv[i], "--cockpit") == 0 && i + 1 < argc) {
+      cockpit = argv[++i];
+      continue;
+    }
     for (const char* f : {"--textures", "--shadow", "--window", "--console-colour", "--v040-all", "--present-bench",
                           "--copy-to-memory", "--copy-to-memory-bench", "--alpha-rules"})
       if (std::strcmp(argv[i], f) == 0) v040 = f + 2;
@@ -1321,6 +1498,12 @@ int main(int argc, char** argv) {
   static uint8_t fifo[64 * 1024];
   GXInit(fifo, sizeof fifo);
   make_textures();
+  if (cockpit) {
+    run_cockpit_scene(cockpit);
+    std::printf("%d cockpit checks, %d failures\n", checks, failures);
+    render::shutdown();
+    return failures ? 1 : 0;
+  }
   // "--wide" (ctest render_gx_scene_wide): every scene again with the EFB of the ultrawide option (docs/WIDESCREEN.md):
   // 3 EFB columns per native column at 32:9 (scale 1) and 6 at scale 2; every scene must look the same at native
   // coordinates (copies and their textures, mipmap copies, peeks, scissor, viewports, clears, fog ranges)
@@ -1349,6 +1532,7 @@ int main(int argc, char** argv) {
     if (post_bench) run_post_bench(post_mode, post);
   } else {
     run_scenes();
+    run_reflection_scene();
   }
   if (opengl && !post) run_other_thread_scene();
   if (g_samples > 1 && !post) run_edge_scenes();

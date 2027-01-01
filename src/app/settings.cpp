@@ -107,6 +107,8 @@ std::vector<Field> make_fields() {
               &Settings::cockpit_view),
       boolean("fzero_cx", "cockpit_boost", A::Live, "sweep light past the canopy and widen the view on boost",
               &Settings::cockpit_boost),
+      boolean("fzero_cx", "twist_road", A::Live, "enhance scenery, surfaces and lighting on all 26 race circuits",
+              &Settings::twist_road),
       choice("graphics", "backend", A::Restart,
              "graphics API: vulkan (the default) or opengl (try it if the game does not start or shows wrong "
              "pictures)",

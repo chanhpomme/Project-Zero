@@ -1485,10 +1485,16 @@ void SettingsUi::page_fzero_cx() {
   ImGui::Spacing();
   hint(app_.blue_falcon_2026 ? "Uncheck Blue Falcon 2026 to restore the original GX model and exhaust."
                              : "Enable Blue Falcon 2026 to adjust its appearance.");
-  if (columns) ImGui::TableNextColumn();
 
   const Settings before = app_;
   bool changed = false;
+  ImGui::Spacing();
+  ImGui::SeparatorText("Courses");
+  changed |= ImGui::Checkbox("Enhanced circuits", &app_.twist_road);
+  tag("fzero_cx.twist_road");
+  hint("Upgrade the scenery, road surfaces, reflections and lighting on all 26 race circuits.");
+  if (columns) ImGui::TableNextColumn();
+
   ImGui::SeparatorText("Reactor effects");
   hint("Uncheck either effect to use the original GX exhaust with the 2026 model.");
   ImGui::Spacing();
@@ -1910,6 +1916,7 @@ void apply_picture_options(const Settings& s) {
 }
 
 void apply_cx_options(const Settings& s) {
+  render::set_twist_road(s.twist_road, fzgx::cx_asset_dir());
   render::set_cockpit_view(s.cockpit_view, fzgx::cx_asset_dir() / "cockpit.cx", s.cockpit_boost);
   render::set_blue_falcon_options({.acceleration = s.falcon_acceleration, .boost = s.falcon_boost});
   render::set_energy_recharge(s.energy_recharge == settings::kRechargeSweep || s.energy_recharge == settings::kRechargeCombined,

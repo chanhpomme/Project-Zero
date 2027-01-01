@@ -79,7 +79,8 @@ fi
 cache_value() {
   sed -n "s/^$1:[A-Z]*=//p" "$build/CMakeCache.txt" | head -1
 }
-otool -l "$program" | grep -q 'path @executable_path/../Frameworks ' ||
+# Read the full load-command list. Early exit can send otool SIGPIPE under pipefail.
+otool -l "$program" | grep -F 'path @executable_path/../Frameworks ' >/dev/null ||
   fail "$program does not look for its libraries in Contents/Frameworks (src/app/CMakeLists.txt)"
 [ "$(lipo -archs "$program")" = arm64 ] || fail "$program is not a program for Apple Silicon"
 # the version text of the program (src/app/version.cmake: "<x.y.z>[-rcN] <commit>[-dirty.<hash>] <date>")
@@ -121,6 +122,10 @@ contents="$out/$exe.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Frameworks" "$contents/Resources"
 if [ "$release" = 0 ] && { [ -f "$build/src/app/fzero-cx/blue-falcon.cx" ] || [ -f "$build/src/app/fzero-cx/cockpit.cx" ]; }; then
   cp -R "$build/src/app/fzero-cx" "$contents/Resources/"
+elif [ -f "$build/src/app/fzero-cx/twist-night.png" ]; then
+  # The course art is independent of the optional local model exports.
+  mkdir -p "$contents/Resources/fzero-cx"
+  cp "$build/src/app/fzero-cx/twist-night.png" "$build/src/app/fzero-cx/twist-district.png" "$contents/Resources/fzero-cx/"
 fi
 cp "$program" "$contents/MacOS/$exe"
 strip -S "$contents/MacOS/$exe" 2>/dev/null  # (it warns that the linker's signature no longer fits: signed below)

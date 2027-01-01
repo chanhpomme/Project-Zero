@@ -1139,7 +1139,8 @@ void bg_draw(void) {
     bg_common_update();
     if (g_bg_work.bg_id > 0) {
         bg_screen_bit(); /* the result is not used */
-        if (!bg_screen_is_3_or_4()) {
+        /* Mute City also runs its live CX mesh selection before the default multi-view draw. */
+        if (!bg_screen_is_3_or_4() || g_bg_work.bg_id == 1 || g_bg_work.bg_id == 17) {
             s_bg_funcs[g_bg_work.bg_id].draw();
             return;
         }

@@ -1,0 +1,185 @@
+// The first GX layer gives the material its local coordinate frame, even on
+// inverted, split or cylindrical sections. Distances below are in panel repeats.
+// No screen-space noise, shared city sky or moving light texture.
+struct CXFinish {
+  vec2 repeatUV;
+  vec3 rim;
+  float gloss;
+};
+
+// Longitudinal UV pitch differs by an order of magnitude across the archives.
+// Keep the subdivisions integral so the moulding closes at repeat boundaries.
+CXFinish cx_finish(uint c) {
+  if (c == 16u || c == 29u) // Casino Palace, lacquer and brass
+    return CXFinish(vec2(2, c == 16u ? 2 : 3), vec3(1.0, 0.72, 0.37), 0.39);
+  if (c == 25u || c == 26u) // Sand Ocean, matte ceramic with violet edging
+    return CXFinish(vec2(c == 25u ? 3 : 4, 6), vec3(0.82, 0.72, 1.0), 0.32);
+  if (c == 8u || c == 9u || c == 34u) // Lightning, dark anodised copper
+    return CXFinish(vec2(2, c == 8u ? 3 : 5), vec3(1.0, 0.55, 0.17), 0.65);
+  if (c == 5u || c == 21u || c == 31u) // Aeropolis, chamfered aluminium
+    return CXFinish(vec2(1, 1), vec3(0.58, 0.80, 1.0), 0.54);
+  if (c == 14u || c == 27u) // Big Blue, glazed aquamarine
+    return CXFinish(vec2(c == 14u ? 3 : 4, c == 14u ? 5 : 6), vec3(0.48, 0.99, 1.0), 0.49);
+  if (c == 7u || c == 13u || c == 33u) // Port Town, grooved carrier deck
+    return CXFinish(vec2(1, 3), vec3(0.97, 0.88, 0.66), 0.57);
+  if (c == 10u || c == 11u || c == 35u) // Green Plant, cellular composite
+    return CXFinish(vec2(c == 35u ? 3 : 2, c == 10u ? 3 : 5), vec3(0.52, 1.0, 0.79), 0.49);
+  if (c == 15u || c == 17u) // Fire Field, refractory steel
+    return CXFinish(vec2(2, c == 15u ? 4 : 3), vec3(1.0, 0.47, 0.21), 0.58);
+  if (c == 24u) // Cosmo Terminal, three machined channels
+    return CXFinish(vec2(3, 10), vec3(1.0, 0.79, 0.42), 0.47);
+  if (c == 32u) // Outer Space, graphite heat shields
+    return CXFinish(vec2(12, 12), vec3(0.75, 0.85, 1.0), 0.60);
+  return CXFinish(vec2(1, 1), vec3(0.50, 0.87, 1.0), 0.43); // Phantom Road
+}
+
+// Centre the filaments on the lights already drawn by the game. This also
+// keeps scrolling or flashing portions dark when their source is switched off.
+vec3 cx_circuit_edge(vec3 base, vec2 uv, bool rail, CXFinish f) {
+  vec2 pixel = max(fwidth(uv), vec2(0.0001));
+  float peak = max(base.r, max(base.g, base.b));
+  float light = smoothstep(0.14, 0.93, peak);
+  if (rail) {
+    vec2 d = abs(fract(uv + 0.5) - 0.5);
+    float collar = max(cx_road_line(d.x, 0.012, pixel.x), cx_road_line(d.y, 0.012, pixel.y));
+    return (base * (1.14 + 0.43 * light) + 0.21 * peak * light) * (1.0 - 0.43 * collar);
+  }
+  vec2 q = fract(uv + 0.5) - 0.5;
+  float joint = max(cx_road_line(q.x, 0.014, pixel.x), cx_road_line(q.y, 0.010, pixel.y));
+  float lip = max(cx_road_line(q.x - 0.021, 0.006, pixel.x), cx_road_line(q.y - 0.015, 0.004, pixel.y));
+  float grain = cx_road_grain(uv * 256.0, pixel * 256.0);
+  float facing = abs(dot(normalize(v_tc[4]), normalize(v_charge.xyz)));
+  vec3 metal = base * (0.53 + 0.25 * light + 0.19 * (1.0 - facing) + 0.16 * grain);
+  return metal * (1.0 - 0.52 * joint) + f.rim * (0.20 * lip + 0.049 * (1.0 - facing));
+}
+
+// Narrow bevel, occlusion and polished edge of a signed cut. Integrate the
+// width of each lip before it becomes subpixel at the far end of a straight.
+vec2 cx_circuit_cut(float d, float width, float footprint) {
+  float pixel = max(footprint, 0.0001);
+  float fade = 1.0 - smoothstep(0.13, 0.60, pixel);
+  return vec2(cx_road_line(d, width, pixel), cx_road_line(d - width * 1.38, width * 0.36, pixel)) * fade;
+}
+
+vec3 cx_circuit_deck(vec3 base, vec2 uv, uint kind, uint c, CXFinish f) {
+  bool charge = kind == 25u;
+  bool phantom = c == 28u;
+  bool casino = c == 16u || c == 29u;
+  vec2 p = uv * f.repeatUV;
+  if (charge) p = uv * vec2(4, 3);
+  // Phantom Road has two independently scrolling textures. Cut the prism
+  // facets in model space so the animation stays behind the stationary glass.
+  if (phantom && !charge) {
+    vec3 pos = v_tc[7] * 0.10;
+    p = vec2(pos.x + 0.57735 * pos.y, pos.z - 0.57735 * pos.y);
+  }
+  vec2 fw = max(fwidth(p), vec2(0.0001));
+  vec2 q = fract(p + 0.5) - 0.5;
+  vec2 a = abs(q);
+  float grain = cx_road_grain(p * vec2(64, 512), fw * vec2(64, 512));
+  float gloss = f.gloss;
+  float cavity = 0.0;
+  vec2 cut;
+  if (charge || c == 10u || c == 11u || c == 35u) {
+    // Offset honeycomb. Backlit recharge cells share the material's glass,
+    // with the GX animated bands left intact beneath the seals.
+    vec2 h = p * vec2(2, 3);
+    vec2 u = fract(h + 0.5) - 0.5;
+    vec2 v = fract(h) - 0.5;
+    u.y *= 1.7320508;
+    v.y *= 1.7320508;
+    vec2 cell = abs(dot(u,u) < dot(v,v) ? u : v);
+    float edge = 0.5 - max(cell.x, dot(cell, vec2(0.5, 0.8660254)));
+    cut = cx_circuit_cut(edge, 0.028, 2.0 * fw.x + 3.0 * fw.y);
+    // Flatter ends on the transverse supports of the honeycomb.
+    cut = max(cut, cx_circuit_cut(a.x, 0.012, fw.x));
+    if (charge) {
+      f.rim = mix(base, vec3(1.0, 0.66, 0.86), 0.6);
+      gloss = 0.24;
+    }
+  } else if (casino || phantom) {
+    // Two interlocking diamond cuts. Both halves of a diamond wrap at
+    // integer U and V, including on the banked Casino Palace walls.
+    float d = 0.5 - a.x - a.y;
+    cut = cx_circuit_cut(d, 0.011, fw.x + fw.y);
+    cut = max(cut, cx_circuit_cut(abs(d) - 0.048, 0.004, fw.x + fw.y) * 0.62);
+    float stud = cx_road_line(a.x + a.y, 0.044, fw.x + fw.y);
+    cut.y += 0.76 * stud;
+    if (phantom) f.rim = mix(f.rim, base, 0.68);
+  } else {
+    // Aluminium faceplates, a recessed perimeter, and a second machined
+    // facet where the corners meet. Open slots only on the industrial decks.
+    float corner = c == 32u ? 0.18 : 0.085;
+    vec2 border = 0.5 - a;
+    float bevel = border.x + border.y - corner;
+    cut = max(cx_circuit_cut(border.x, 0.014, fw.x), cx_circuit_cut(border.y, 0.008, fw.y));
+    cut = max(cut, cx_circuit_cut(bevel, 0.012, fw.x + fw.y));
+    cavity = 1.0 - smoothstep(-fw.x - fw.y, fw.x + fw.y, bevel);
+    if (c == 7u || c == 13u || c == 33u || c == 15u || c == 17u || c == 24u) {
+      bool fire = c == 15u || c == 17u;
+      float count = c == 24u ? 3.0 : (fire ? 6.0 : 9.0);
+      float slot = fract(q.x * count + 0.5) - 0.5;
+      float mask = 1.0 - smoothstep(0.39 - fw.y, 0.39 + fw.y, a.y);
+      vec2 channel = cx_circuit_cut(slot, fire ? 0.17 : 0.076, fw.x * count);
+      cut = max(cut, channel * mask);
+      if (fire) {
+        float tooth = fract(q.y * 16.0 + 0.5) - 0.5;
+        float fin = cx_road_line(tooth, 0.13, fw.y * 16.0);
+        cavity += channel.x * (1.0 - fin) * mask;
+        cut.y += 0.67 * channel.x * fin * mask;
+      }
+    } else if (c == 8u || c == 9u || c == 34u || c == 25u || c == 26u) {
+      bool sand = c == 25u || c == 26u;
+      float count = sand ? 2.0 : 8.0;
+      float pitch = sand ? 0.70 : 0.27;
+      float groove = fract((q.y + pitch * a.x) * count + 0.5) - 0.5;
+      float mask = 1.0 - smoothstep(0.30 - fw.x, 0.30 + fw.x, a.x);
+      cut = max(cut, cx_circuit_cut(groove, sand ? 0.024 : 0.10, (fw.y + pitch * fw.x) * count) * mask);
+      if (sand) grain *= 1.3;
+    } else {
+      // Big Blue's twin seals and the close-set fasteners of the Aeropolis
+      // flight panels both follow the flanks of the original painted plate.
+      float dx = a.x - 0.397;
+      if (c == 14u || c == 27u) {
+        cut = max(cut, cx_circuit_cut(dx, 0.011, fw.x));
+        cut = max(cut, cx_circuit_cut(dx + 0.046, 0.005, fw.x));
+      } else {
+        float rivet = length(vec2(dx, (a.y - 0.41) * 1.6));
+        vec2 head = cx_circuit_cut(rivet - 0.023, 0.009, fw.x + fw.y);
+        cut = max(cut, head);
+        cut = max(cut, cx_circuit_cut(a.x - 0.44, 0.006, fw.x));
+      }
+    }
+  }
+
+  float shadow = 1.0 - 0.66 * max(cut.x, clamp(cavity, 0.0, 1.0));
+  if ((pu.stage[0].z & (1u << 30)) != 0u) {
+    // The mirror contains this view's real lamps, barriers and scenery.
+    // Preserve the GX opacity test and the openings in the race mesh.
+    vec3 reflected = cx_road_reflections(grain, normalize(v_charge.xyz), normalize(v_tc[4]));
+    return reflected * ((gloss * shadow + 0.32 * cut.y) / 255.0);
+  }
+  float peak = max(base.r, max(base.g, base.b));
+  float bright = smoothstep(0.55, 1.0, peak);
+  float facing = abs(dot(normalize(v_charge.xyz), normalize(v_tc[4])));
+  // Reserve headroom for the reflected scene, keeping already bright lane
+  // guides, boost markings and backlit faces close to their original values.
+  float body = charge || phantom || casino ? 0.94 : 0.54 + 0.20 * facing + 0.14 * peak;
+  vec3 diffuse = base * mix(body + 0.11 * grain, 1.0, bright);
+  float sheen = (charge || phantom || casino) ? 0.0 : 0.041 * (1.0 - facing);
+  vec3 chamfer = f.rim * (sheen + (0.22 + 0.21 * peak) * cut.y);
+  return diffuse * shadow + chamfer;
+}
+
+ivec3 cx_circuit(ivec3 rgb, uint kind, uint course) {
+  vec3 base = vec3(rgb) / 255.0;
+  vec2 uv = v_tc[0].xy;
+  vec3 result;
+  if (kind >= 26u)
+    result = cx_venue(base, uv, kind, course);
+  else if (kind == 23u || kind == 24u)
+    result = cx_circuit_edge(base, uv, kind == 24u, cx_finish(course));
+  else
+    result = cx_circuit_deck(base, uv, kind, course, cx_finish(course));
+  return ivec3(round(clamp(result, 0.0, 1.0) * 255.0));
+}

@@ -115,6 +115,8 @@ const char* glyph(char c) {
       return "105061675818070110";
     case 'A':
       return "080210506268 0464";
+    case 'B':
+      return "08005061635404 5465675808";
     case 'C':
       return "6150100107185867";
     case 'G':
@@ -187,10 +189,11 @@ void Projector::digits(std::string_view str, float right, float y, float step, f
       continue;
     }
     x -= step;
-    if (c < '0' || c > '9') continue;
+    if (c != '-' && (c < '0' || c > '9')) continue;
+    unsigned segments = c == '-' ? 0x40 : bits[c - '0'];
     auto p = [&](float u, float v) -> Point { return {x + (u + 0.1f) * step + (0.5f - v) * h * 0.25f, y + v * h}; };
     for (int i = 0; i < 7; ++i) {
-      if (!(bits[c - '0'] & (1 << i))) continue;
+      if (!(segments & (1 << i))) continue;
       if (i % 3 == 0) {
         float v = i == 0 ? 0.055f : i == 3 ? 0.945f : 0.5f;
         plate({p(.090f, v), p(.155f, v - .055f), p(.60f, v - .055f), p(.665f, v), p(.60f, v + .055f),
@@ -258,8 +261,9 @@ void Projector::hud(const GXPortCockpit& d) {
   left = false;
   std::snprintf(buf, sizeof buf, "%d", std::clamp(int(d.speed), 0, 9999));
   lens(749, 608, 122, 21, {0x40b36a, Glow, 26});
-  digits(buf, 793, 594, 27.5f, 26.5f);
-  label("KM/H", 802, 607, 42, 11);
+  // Centre the four-digit sweep and its units between the grips at full lock.
+  digits(buf, 782, 594, 27.5f, 26.5f);
+  label("KM/H", 788, 604, 39, 11);
   // Etched corner marks on the three glass faces. The marks share the same
   // perspective, depth test and head movement as the instrument readouts.
   auto corner = [&](Point a, Point b, Point c) {
@@ -284,8 +288,10 @@ void Projector::hud(const GXPortCockpit& d) {
     label("POS", 0, 0, 40, 15);
     std::snprintf(buf, sizeof buf, "%02d/%02d", d.rank, d.racers);
     digits(buf, 123, -5, 17, 22);
+  } else if (d.practice) {
+    label("PRACTICE", 0, 0, 98, 15);
   } else {
-    label(d.laps > 0 ? "TIME ATTACK" : "PRACTICE", 0, 0, d.laps > 0 ? 121 : 98, 15);
+    label("TIME ATTACK", 0, 0, 121, 15);
   }
   label("LAP", 151, 0, 39, 15);
   if (d.laps > 0)
@@ -293,12 +299,19 @@ void Projector::hud(const GXPortCockpit& d) {
   else
     std::snprintf(buf, sizeof buf, "%d", d.lap);
   digits(buf, 241, -5, 17, 22);
-  line({0, 36}, {241, 36}, 2, green);
-  auto clock = [&](const char* name, float y, int m, int s, int ms) {
-    label(name, 8, y, name[0] == 'L' ? 87 : 45, 15);
-    std::snprintf(buf, sizeof buf, "%02d:%02d.%03d", m, s, ms);
-    digits(buf, 233, y - 2, 15, 18);
+  float divider = d.practice ? 24 : 36;
+  line({0, divider}, {241, divider}, 2, green);
+  auto clock = [&](std::string_view name, float y, int m, int s, int ms, bool available = true) {
+    label(name, 8, y, std::clamp(11.f * name.size(), 45.f, 96.f), 15);
+    if (available) std::snprintf(buf, sizeof buf, "%02d:%02d.%03d", m, s, ms);
+    digits(available ? buf : "--:--.---", 233, y - 2, 15, 18);
   };
+  if (d.practice) {
+    clock("TIME", 33, d.minutes, d.seconds, d.millis);
+    clock("LAP TIME", 58, d.lap_minutes, d.lap_seconds, d.lap_millis);
+    clock("BEST TIME", 83, d.best_minutes, d.best_seconds, d.best_millis, d.lap > 1);
+    return;
+  }
   if (d.gap_sign) {
     uint32_t colour = d.gap_sign < 0 ? 0x40ff8c : 0xff6945;
     line({84, 61}, {95, 61}, 2.4f, colour);
@@ -397,7 +410,7 @@ void Projector::submit(VertexUniforms& vu, bool additive) {
   using namespace gx;
   PixelUniforms pu{};
   pu.alpha_test[0] = pu.alpha_test[3] = GX_ALWAYS;
-  pu.efb[2] = 129;  // CX illuminated display
+  pu.efb[2] = kInstrumentMaterial;
   DrawCall dc;
   dc.vertices = verts.data();
   dc.vertex_count = static_cast<uint32_t>(verts.size());
@@ -426,15 +439,18 @@ extern "C" void GXPortDrawCockpit(const GXPortCockpit* panel) {
   gx::flush();
   gx::StageScope scope(Stage::Draws);
   VertexUniforms vu{};
-  // Keep the eye on the seat centreline except for a small, input-driven
-  // lean. Boost changes the road FOV without stretching the instrument panel.
-  vu.posmtx[0][3] = -0.010f * panel->steer - 0.005f * panel->strafe;
+  // Move the eye relative to the whole assembly, including the live readouts.
+  // Near grips cross the instruments faster than the far lip of the canopy.
+  // Leave room for both side displays on narrow monitors, even under braking.
+  const float room = std::clamp((panel->aspect - 1.39f) * 5.f, 0.f, 1.f);
+  vu.posmtx[0][3] = -(0.012f + 0.020f * room) * panel->lean;
+  vu.posmtx[2][3] = (panel->surge < 0.f ? 0.014f : 0.006f + 0.004f * room) * panel->surge;
   for (int i = 0; i < 3; ++i) {
     vu.posmtx[i][i] = 1;
     vu.nrmmtx[i][0] = 1;
   }
   // Preserve the instrument aspect on wide screens, and include both side
-  // displays on a 4:3 monitor. The modeled shoulders extend past 21:9.
+  // displays on a 4:3 monitor. Wider views reveal the road outside the side rails.
   vu.proj[0][2] = (focal / 524.5f) * std::min(1.0f, panel->aspect / 1.39f);
   vu.proj[0][0] = vu.proj[0][2] / panel->aspect;
   // Reserve the near 6% of the depth range for the cockpit. The 35 mm

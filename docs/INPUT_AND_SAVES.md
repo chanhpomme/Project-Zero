@@ -123,6 +123,20 @@ authoritative; the host file name (`<maker>-<game>-<file name>.gci`, unsafe char
   already returns all controls. Recursing through `IOHIDElementGetChildren` also creates
   a retain cycle in IOKit. Recheck that workaround when upgrading SDL. The project calls
   `SDL_CleanupTLS()` when its input thread exits because it uses `std::thread`.
+  The macOS packager copies the SDL library linked by the build. When switching an
+  existing build to the local Bluetooth installation, update the cached `SDL3_DIR`
+  too. For a patched SDL installed in `build/controller/sdl`, run
+
+  ```sh
+  cmake -S . -B build/macos-clang -DSDL3_DIR="$PWD/build/controller/sdl/lib/cmake/SDL3" \
+    -DCMAKE_PREFIX_PATH="$PWD/build/controller/sdl"
+  cmake --build build/macos-clang --target fzgx
+  strings build/macos-clang/src/app/lib/libSDL3.0.dylib | grep SDL_S2UDP_DISABLE
+  ```
+
+  Verify the same driver marker in the packaged `Contents/Frameworks/libSDL3.0.dylib`.
+  With the controller awake and the helper running, the session log should show
+  `controller 1 <- gamepad NSO GameCube Controller` when port 1 uses Automatic.
 - **SIProbe** returns `SI_GC_CONTROLLER` (0x09000000) for connected ports and
   `SI_ERROR_NO_RESPONSE` otherwise. The steering-wheel library (main.dol 0x80013428..0x80013A88,
   names in tools/decomp/names/dol_sdk.csv) behaves as with no wheel attached: resets complete at the

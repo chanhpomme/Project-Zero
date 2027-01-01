@@ -138,6 +138,166 @@ float cx_grain(vec3 pos) {
   return fract((q.x+q.y)*q.z)-0.5;
 }
 
+// Shallow, irregular dimples cast into the two palm rests. Work in the tilted
+// spindle plane and fade the relief as the bumps get smaller than two pixels.
+vec3 cx_pebble(vec3 local, float pixel) {
+  vec2 p = vec2(local.x,local.y-0.435*local.z)*515.0;
+  vec2 cell = floor(p);
+  vec2 d = fract(p)-0.5;
+  vec2 nearest = vec2(2.0);
+  float first = 8.0, second = 8.0;
+  for (int j=-1; j<=1; ++j) {
+    for (int i=-1; i<=1; ++i) {
+      vec2 k = vec2(i,j);
+      vec3 q = fract((cell+k).xyx*vec3(0.1031,0.1030,0.0973));
+      q += dot(q,q.yzx+33.33);
+      vec2 offset = fract((q.xx+q.yz)*q.zy)-0.5;
+      vec2 delta = d-k-0.65*offset;
+      float d2 = dot(delta,delta);
+      if (d2 < first) {
+        second = first;
+        first = d2;
+        nearest = delta;
+      } else {
+        second = min(second,d2);
+      }
+    }
+  }
+  float crease = 1.0-smoothstep(0.0,0.23,second-first);
+  return vec3(nearest*(1.0-crease),crease)*(1.0-smoothstep(0.00068,0.0016,pixel));
+}
+
+// Courses without a deck mirror use a linear, mipmapped copy of the race
+// view, taken before the instruments. The outer sectors extend the light
+// at the edges of the camera into the side windows. The coaming blocks
+// most of the road bounce and shadows the far side of the panel.
+void cx_course_light(vec3 n, vec3 r, vec3 position, float rough, inout vec3 light, inout vec3 venue,
+                     inout vec3 incident, inout vec3 spec) {
+  vec4 proj = pu.texsize[5];
+  vec3 average = vec3(0.0);
+  for (int j=0; j<3; ++j) {
+    float row = j == 0 ? 0.16 : (j == 1 ? 0.475 : 0.76);
+    for (int i=0; i<4; ++i) {
+      vec2 uv = vec2(0.11+0.26*float(i),row);
+      vec4 bank = textureLod(tex[6],uv,j == 1 ? 6.55 : 6.95);
+      vec3 dir = normalize(vec3((uv-proj.zw)/proj.xy,-1.0));
+      vec3 side = normalize(vec3(dir.xy,0.0));
+      float wrap = (i == 0 || i == 3) ? 0.65 : 0.0;
+      dir = normalize(mix(dir,side,wrap));
+      float exposure = mix(0.36,1.0,smoothstep(-0.25,0.22,dir.x*position.x));
+      exposure *= j == 2 ? 0.24 : 1.0;
+      // The alpha channel measures bright coverage. A small lamp can
+      // produce a sharper highlight than a whole sunlit wall.
+      vec3 power = bank.rgb*exposure/(0.30+0.80*bank.a);
+      average += power;
+      float cosine = clamp(dot(n,dir)*0.82+0.18,0.0,1.0);
+      incident += power*(0.12+0.72*cosine);
+      float d = min(1.0,dot(r,dir));
+      spec += power*exp2((d-1.0)/(0.055+0.27*rough))*2.35;
+    }
+  }
+  // Match the broad fill to the venue and attenuate the key under cover.
+  vec3 ambient = vec3(pu.konst[2].rgb)/255.0;
+  float cover = pu.konst[2].a != 0 ? 0.12 : 1.0;
+  float open = smoothstep(0.06,1.6,dot(average,vec3(0.30,0.53,0.17)));
+  light = v_tc[7]*(0.39+0.61*open)*cover;
+  venue = (0.25*venue+0.82*ambient)*cover + 0.55*average/(1.0+average);
+  incident *= 1.0/(1.0+0.34*max(incident.r,max(incident.g,incident.b)));
+
+  // Follow the reflected ray on polished surfaces. At grazing angles a
+  // rough cone still catches the edge of a passing lamp. Soften it as the
+  // centre leaves the camera, then fall back to the broad sectors above.
+  vec2 slope = proj.xy*r.xy;
+  float extent = max(abs(slope.x),abs(slope.y));
+  vec2 uv = slope/max(0.001,max(-r.z,2.0*extent));
+  vec3 ray = normalize(vec3(uv/proj.xy,-1.0));
+  float miss = max(0.0,1.0-dot(r,ray));
+  float visibility = exp2(-miss/(0.045+0.20*rough*rough));
+  float lod = 0.7+5.0*rough+min(3.0,16.0*miss);
+  spec += visibility*textureLod(tex[6],proj.zw+uv,lod).rgb*4.2;
+}
+
+// The GX mirror pass stores the actual shaded city, luminous signs and sky.
+// It is in camera space. Approximate the distant illumination by integrating
+// six broad sectors, then sample the narrower reflected cone separately.
+vec3 cx_city_radiance(vec2 uv, float lod) {
+  vec3 c = textureLod(tex[6],uv,lod).rgb;
+  return 4.0*c*c;
+}
+
+void cx_city_light(vec3 n, vec3 r, vec3 position, float rough, inout vec3 incident, inout vec3 spec) {
+  vec4 proj = pu.texsize[5];
+  for (int j=0; j<2; ++j) {
+    for (int i=0; i<3; ++i) {
+      vec2 uv = vec2(0.13+float(i)*0.37,0.28+float(j)*0.31);
+      vec3 dir = normalize(vec3((uv-proj.zw)/proj.xy,-1.0));
+      vec3 light = cx_city_radiance(uv,7.3);
+      float cosine = clamp(dot(n,dir)*0.74+0.26,0.0,1.0);
+      incident += light*cosine*0.78;
+      float d = max(0.0,dot(r,dir));
+      spec += light*d*d*d*d*0.85;
+    }
+  }
+  // The road capture is below the driver. Reproject the glossy sample
+  // using its stored inverse depth so near lights line up with the cockpit.
+  vec2 slope = r.xy/max(-r.z,0.001);
+  vec2 uv = proj.zw+proj.xy*slope;
+  float lod = 1.25+5.0*rough;
+  float depth = textureLod(tex[6],clamp(uv,0.0,1.0),lod).a;
+  vec3 offset = position-pu.texsize[6].xyz;
+  uv += proj.xy*(offset.xy+slope*offset.z)*(0.25*depth*depth);
+  vec2 edge = min(uv,1.0-uv);
+  float mask = smoothstep(0.0,0.11,min(edge.x,edge.y))*smoothstep(0.0,0.15,-r.z);
+  spec += mask*cx_city_radiance(clamp(uv,0.0,1.0),lod)*3.25;
+}
+
+void cx_window_light(vec3 n, vec3 r, float rough, inout vec3 incident, inout vec3 spec) {
+  // The wide, close galleries continue to light the sides and roof as
+  // their images pass beyond the mirror camera. Use the mean window
+  // colour of cx_city_glass and the projected area of each bank.
+  for (int i=0; i<2; ++i) {
+    vec4 bank = pu.texsize[2+i];
+    vec3 dir = bank.xyz*inversesqrt(max(dot(bank.xyz,bank.xyz),1e-10));
+    vec3 light = vec3(0.59,0.79,1.0)*bank.w/(0.18+bank.w);
+    incident += light*(0.14+max(0.0,dot(n,dir)));
+    float d = min(1.0,dot(r,dir));
+    spec += light*(0.1+3.0*exp2((d-1.0)/(0.075+0.21*rough)));
+  }
+}
+
+// The game integrates each finite tube over the neighbouring track spans.
+// Its long axis broadens only the along-rail highlight. Individual amber
+// lamps keep their direction, colour and distance falloff on both sides.
+void cx_verge_light(vec3 n, vec3 r, vec3 position, float rough, inout vec3 incident, inout vec3 spec) {
+  float spread = 0.0025+0.17*rough*rough;
+  for (int i=0; i<10; ++i) {
+    vec4 source = uintBitsToFloat(pu.stage[1+i]);
+    if (source.w < 0.00001) continue;
+    vec3 dir = source.xyz*inversesqrt(max(dot(source.xyz,source.xyz),1e-12));
+    // The cockpit sill shades the opposite wall, particularly the lower row.
+    float nearSide = smoothstep(-0.33,0.34,position.x*dir.x);
+    float open = mix(i < 2 ? 0.32 : 0.11,1.0,nearSide);
+    float nl = max(0.0,dot(n,dir));
+    float lobe;
+    vec3 light;
+    if (i < 4) {
+      vec3 axis = uintBitsToFloat(pu.stage[11+i]).xyz;
+      axis *= inversesqrt(max(dot(axis,axis),1e-12));
+      vec3 normal = cross(axis,dir);
+      normal *= inversesqrt(max(dot(normal,normal),1e-8));
+      float plane = dot(r,normal);
+      float facing = max(0.0,dot(r,dir));
+      lobe = facing*exp2(-plane*plane/spread);
+      light = (i<2 ? vec3(1.0,0.018,0.39) : vec3(1.0,0.009,0.045))*source.w*open*6.2;
+    } else {
+      lobe = exp2((min(1.0,dot(r,dir))-1.0)/(spread+0.016));
+      light = vec3(1.0,0.41,0.083)*source.w*open*43.0;
+    }
+    incident += light*(0.11+0.89*nl);
+    spec += light*(0.16*nl+4.4*lobe);
+  }
+}
+
 // Both energy gauges use the same level and change palette together.
 float cx_energy() {
   return float(pu.regs[0].b)*0.001;
@@ -195,7 +355,6 @@ ivec4 cx_windscreen() {
   vec3 eye = normalize(v_tc[4]);
   vec3 n = normalize(v_tc[1]);
   vec3 r = reflect(-eye,n);
-  vec3 angles = vec3(pu.regs[1].g,pu.regs[1].b,pu.regs[2].a)*(6.2831853/65536.0);
   float lateral = smoothstep(0.10,0.68,abs(eye.x));
   float sky = smoothstep(0.15,0.62,-eye.y);
   float periphery = max(lateral,sky);
@@ -208,18 +367,28 @@ ivec4 cx_windscreen() {
   // across a pixel and let it disappear towards the driver's line of sight.
   float width = max(0.006,1.15*fwidth(u));
   float fold = exp2(-u*u/(width*width))+0.23*exp2(-230.0*u*u);
-  float shift = 0.13*sin(angles.z+angles.x)+0.10*sin(angles.y);
-  float catchLight = 0.56+0.44*sin(angles.z + 4.0*eye.x + 7.0*eye.y);
-  float edge = fold*lateral*(0.055+0.11*catchLight);
-
-  // Reflections use the live pane normal, pilot lean and venue lighting.
-  float band = abs(r.x+0.24*r.y+shift)-0.58;
-  float sheen = 0.055*exp2(-46.0*band*band)+0.058*exp2(-940.0*band*band);
   float key = max(0.0,dot(r,normalize(v_tc[6])));
-  float glint = edge+periphery*(sheen+0.09*pow(key,48.0));
+  float glint = fold*lateral*(0.036+0.08*key)+periphery*0.075*pow(key,48.0);
   vec3 light = mix(vec3(0.68,0.89,1.0),v_tc[7],0.25);
   float alpha = tint+glint;
-  vec3 colour = (tint*v_c0.rgb+glint*light)/max(alpha,0.001);
+  vec3 colour = tint*v_c0.rgb+glint*light;
+  if (pu.konst[1].y != 0) {
+    vec2 slope = -eye.xy/max(eye.z,0.01);
+    vec2 coord = vec2(0.5+slope.x/3.2,(0.65-slope.y)/1.15);
+    vec2 border = min(coord,1.0-coord);
+    float mask = smoothstep(0.0,0.09,min(border.x,border.y))*smoothstep(0.19,0.56,abs(eye.x));
+    // Soften the thin reflected type without losing the live LED colours.
+    vec2 d = pu.texsize[5].xy*1.14;
+    vec3 dash = 0.32*textureLod(tex[5],coord,0.0).rgb +
+                0.17*(textureLod(tex[5],coord+d,0.0).rgb+textureLod(tex[5],coord-d,0.0).rgb+
+                      textureLod(tex[5],coord+vec2(d.x,-d.y),0.0).rgb+
+                      textureLod(tex[5],coord+vec2(-d.x,d.y),0.0).rgb);
+    float fresnel = 0.042+0.18*pow(grazing,5.0);
+    vec3 ghost = dash*(0.34+0.66*dash)*(3.45*fresnel*mask)*vec3(0.79,0.95,1.0);
+    colour += ghost;
+    alpha = max(alpha,max(max(colour.r,colour.g),colour.b));
+  }
+  colour /= max(alpha,0.001);
   float power = float(pu.regs[0].r)*0.001;
   if (power > 0.0) {
     // The glass UV runs from the roof to the nose. A bright reflection
@@ -238,19 +407,34 @@ ivec4 cx_windscreen() {
   return ivec4(round(vec4(colour,min(alpha,0.23))*255.0));
 }
 
+vec3 cx_livery(vec3 base, int variant) {
+  // The same four liveries as the GX selector. Only change the blue part of the paint,
+  // preserving its wear, silver chips, the gold band, stripes, decals and light colours.
+  if (variant != 0) {
+    float blue = max(0.0, base.b - max(base.r, base.g));
+    vec3 paint = variant == 1 ? vec3(0.91, 0.015, 0.012) :
+                 variant == 2 ? vec3(0.026, 0.58, 0.014) : vec3(0.043, 0.045, 0.053);
+    base = mix(base, vec3(base.r) + blue * paint, smoothstep(0.05, 0.5, blue / max(0.001, base.b)));
+  }
+  return base;
+}
+
 ivec4 cx_cockpit() {
   vec2 uv = v_tc[0].xy;
   bool wheel = uv.y > 0.25;
+  bool twist = pu.konst[0].g != 0;
   bool ready = pu.regs[1].r != 0;
   int phase = pu.regs[0].a;
   // Surface IDs match extras.cxSurface in cockpit_model.py.
   int id = int(v_tc[5].z+0.5);
   const int shell=1, alloy=2, glass=3, rubber=4, grip=5, paddle=6, dome=7,
             energy=8, carbon=9, titanium=10, panelLight=12,
-            speed=13, recess=14, legend=15, windscreen=16;
+            speed=13, recess=14, legend=15, windscreen=16, fairing=17, deck=18;
   if (id == windscreen) return cx_windscreen();
   vec3 local = v_charge.xyz;
-  vec3 view = normalize(v_tc[4]);
+  bool mirrored = pu.konst[1].z != 0;
+  vec3 position = mirrored ? local : -v_tc[4];
+  vec3 view = normalize(mirrored ? reflect(v_tc[4],normalize(pu.texsize[4].xyz)) : v_tc[4]);
   vec3 n = normalize(v_tc[1]);
   if (dot(n,view) < 0.0) n = -n;
   float pixel = length(fwidth(local));
@@ -258,6 +442,7 @@ ivec4 cx_cockpit() {
   vec3 base = v_c0.rgb*v_c0.rgb;
   float metal = v_tc[5].x, rough = v_tc[5].y, coat = v_tc[0].z;
   float weave = 0.0;
+  float crease = 0.0;
   if (id == carbon) {
     // Two-over-two twill. Alternate the direction of the exposed carbon
     // bundles at each crossing and soften the strands below one pixel.
@@ -266,6 +451,8 @@ ivec4 cx_cockpit() {
     bool over = mod(floor(p.x)-floor(p.y),4.0) < 2.0;
     float thread = over ? p.x : p.y;
     weave = ((over ? 0.26 : -0.22) - 0.19*cos(6.2831853*thread))*visible;
+    float strand = cos(18.849556*thread)*(1.0-smoothstep(0.18,0.52,pixel*440.0));
+    weave = 1.23*weave+0.13*strand;
     base *= 1.0+weave+0.20*grain;
     n = normalize(n+vec3(over ? vec2(weave,0.0) : vec2(0.0,weave),0.0)*0.064);
   } else if (id == grip) {
@@ -274,6 +461,9 @@ ivec4 cx_cockpit() {
     float lip = uv.x*smoothstep(0.69,1.0,abs(uv.x));
     n = normalize(n+vec3(pebble,0.0)*0.068+v_tc[3]*(0.60*lip));
     base *= 1.0+grain*0.30;
+    vec3 pores = cx_pebble(local,pixel);
+    n = normalize(n+0.28*(v_tc[2]*pores.x-v_tc[3]*pores.y));
+    crease = pores.z;
   } else if (id == alloy || id == titanium) {
     float tool = 0.043*sin(3640.0*(local.y+0.3*local.z))*(1.0-smoothstep(0.001,0.002,pixel));
     base *= 1.0+grain*0.09+tool;
@@ -284,25 +474,24 @@ ivec4 cx_cockpit() {
   vec3 key = normalize(v_tc[6]);
   vec3 light = mix(vec3(1.0),v_tc[7],0.57);
   vec3 venue = mix(vec3(0.74,0.80,1.0),vec3(pu.regs[2].rgb)/255.0,0.36);
-  // Long canopy highlights pass across the curved lenses and polished
-  // casings. Their direction follows heading, roll and distance, even in reverse.
-  vec3 angles = vec3(pu.regs[1].g,pu.regs[1].b,pu.regs[2].a)*(6.2831853/65536.0);
-  float sweep = 0.28*sin(angles.z+angles.x)+0.22*sin(angles.x)+0.15*sin(angles.y);
-  vec3 fill = normalize(vec3(-0.56+sweep,0.89,0.48));
+  // Sky fill and the venue key keep unlit materials readable. Local
+  // illumination comes from the current view, never from a distance clock.
   float sky = clamp(0.48+0.5*n.y,0.0,1.0);
   float sun = max(0.0,dot(n,key));
-  float top = max(0.0,dot(n,fill));
-  vec3 diffuse = vec3(0.055,0.072,0.10)+venue*(0.14*sky+0.78*top)+light*sun*0.85;
-  float width = 0.014+0.38*rough*rough;
-  float strip = abs(abs(r.x - sweep + r.y*0.2)-0.53);
-  float line = abs(r.y - 0.11*r.x - 0.36 - 0.22*cos(angles.z));
-  float soft = exp2(-34.0*strip*strip)+0.7*exp2(-24.0*line*line);
-  float hard = exp2(-strip*strip/(width*width))+exp2(-line*line/(width*width));
-  float glint = exp2((min(dot(r,key),1.0)-1.0)*5.0/width);
-  vec3 env = venue*(0.035+0.20*max(r.y,0.0)+0.29*soft+2.35*hard+1.50*rim)
-             + light*(7.0*glint+0.15*sun*sun);
-  vec3 reflectance = mix(vec3(0.017),base,metal)+vec3(0.044*coat+0.12*rim);
-  vec3 colour = base*diffuse*(1.0-0.57*metal)+env*reflectance*(1.0-rough)*(0.18+0.82*sky);
+  float glint = exp2((min(dot(r,key),1.0)-1.0)*5.0/(0.018+0.38*rough*rough));
+  vec3 incident = vec3(0.0), reflected = vec3(0.0);
+  if (pu.konst[1].x == 1)
+    cx_city_light(n,r,position,rough,incident,reflected);
+  else if (pu.konst[1].x == 2)
+    cx_course_light(n,r,position,rough,light,venue,incident,reflected);
+  if (pu.konst[1].w != 0)
+    cx_window_light(n,r,rough,incident,reflected);
+  if (twist)
+    cx_verge_light(n,r,position,rough,incident,reflected);
+  vec3 diffuse = vec3(0.075,0.089,0.12)+venue*(0.10+0.53*sky)+light*sun*0.77+incident;
+  vec3 env = venue*(0.043+0.26*max(r.y,0.0)+0.40*rim)+light*(5.0*glint+0.12*sun*sun)+reflected;
+  vec3 reflectance = mix(vec3(0.022),base,metal)+vec3(0.045*coat+0.15*rim);
+  vec3 colour = base*diffuse*(1.0-0.56*metal)+env*reflectance*(1.0-rough)*(0.26+0.74*sky);
 
   // Undo the hub pivot before projecting back into the modelling coordinates.
   vec3 rest = wheel ? local-vec3(0.0,0.13560345,0.312) : local;
@@ -319,53 +508,41 @@ ivec4 cx_cockpit() {
     float intensity = max(lamp.r,max(lamp.g,lamp.b));
     colour = vec3(0.003,0.005,0.013)+lamp*(1.0+0.48*core)+0.085*core*intensity+0.012*env;
   } else if (id == dome) {
-    // An absorbing blue rim surrounds the two illuminated switch cores.
-    // The soft panel reflection is specular and moves with the curved normal.
     float radius = clamp(uv.x*3.2,0.0,1.0);
     float core = 1.0-radius*radius;
-    vec3 card = normalize(vec3(-0.45+0.6*sweep,0.94,0.24));
-    vec3 across = normalize(cross(card,vec3(0,0,1)));
-    vec3 up = cross(across,card);
-    vec2 offset = abs(vec2(dot(r,across),dot(r,up)));
-    float panel = (1.0-smoothstep(0.08,0.16,offset.x))*(1.0-smoothstep(0.13,0.20,offset.y));
-    float h = max(0.0,dot(r,card));
-    float sunspot = pow(clamp(dot(r,key),0.0,1.0),96.0);
     vec3 lens = ready ? vec3(0.0,0.84,1.92) : vec3(0.001,0.011,0.30);
-    colour = vec3(0.001,0.004,0.105)+lens*core*core+vec3(0.044,0.32,0.24)*pow(core,8.0)*float(ready);
-    colour += venue*(0.66*panel*h+0.095*pow(h,24.0))+light*0.25*sunspot;
-    colour += vec3(0.016,0.038,0.25)*max(0.0,r.y)*core;
+    colour = vec3(0.001,0.004,0.062)+lens*core*core+vec3(0.044,0.32,0.24)*pow(core,8.0)*float(ready);
+    colour += env*(0.065+0.16*rim)+light*glint*0.52;
   } else if (id == panelLight) {
     colour = vec3(0.007,1.27,0.18);
   } else if (id == legend) {
-    colour = base*(0.83+0.12*top);
+    colour = base*(0.81+0.15*sky)+incident*0.11;
+  } else if (id == fairing) {
+    vec3 paint = cx_livery(base,pu.konst[0].b);
+    float crest = smoothstep(0.775,0.87,uv.x);
+    colour = paint*(0.12+0.87*diffuse+0.18*grain);
+    colour += env*(0.039+0.14*rim);
+    colour *= 0.30+0.70*crest;
+  } else if (id == deck) {
+    colour = base*(0.18+diffuse)*(0.86+0.23*grain)+env*(0.011+0.038*rim);
+    colour *= 0.36+0.64*smoothstep(0.13,0.21,abs(local.x));
   } else if (id == glass) {
-    colour = base*vec3(0.4,1.1,0.7)+0.00065*env;
+    colour = base*vec3(0.4,1.1,0.7)+min(0.0030*env,vec3(0.009));
   } else if (id == rubber || id == recess) {
-    colour = base*(0.30+0.42*top)+0.00055*env;
+    colour = base*(0.19+0.46*diffuse)+0.0009*env;
   } else if (id == grip) {
-    float across = r.x-0.25*sign(local.x)-0.52*sweep;
-    float sheen = exp2(-7.0*across*across)*(0.35+0.65*sky);
-    float leather = 0.17*pow(max(0.0,dot(r,fill)),8.0)+0.037*sheen*sky;
-    colour = base*(0.12+0.28*top+0.26*sun)+vec3(1.0,0.96,0.94)*(leather+0.007*rim)*(1.0+grain*0.85);
-    colour += vec3(0.032*pow(top,4.0))*(1.0+grain);
+    colour = base*(0.19+0.73*diffuse)*(1.0+grain*0.33);
+    colour += (0.024*sky+0.026*rim)*env*(1.0+grain*0.70);
+    colour *= 1.0-0.57*crease;
   } else if (id == carbon) {
-    float satin = exp2(-15.0*(r.x-0.17*r.y-sweep)*(r.x-0.17*r.y-sweep));
-    colour = base*diffuse+env*(0.003+0.004*sky)*(1.0+weave);
-    colour += venue*0.029*satin*(1.0+weave);
+    colour = base*diffuse+env*(0.016+0.022*sky+0.035*rim)*(1.0+weave);
   } else if (id == shell) {
-    float highlight = pow(max(0.0,dot(r,fill)),32.0);
-    float edge = exp2(-31.0*(r.y-0.83)*(r.y-0.83));
-    colour = colour*0.73+venue*(0.34*highlight+0.080*edge*sky);
+    colour += env*(0.012+0.060*rim);
   } else if (id == paddle) {
-    // Broad yellow enamel highlights travel around the edge with each pull.
-    colour = base*(0.18+0.35*top+0.31*sun)+vec3(1.0,0.62,0.15)*(0.16*soft+0.21*rim);
+    colour = base*(0.13+0.78*diffuse)+env*(0.05+0.09*rim);
     colour *= 0.43+0.57*smoothstep(0.05,0.098,abs(local.x));
-  } else {
-    colour *= 0.72+0.23*rim+0.15*glint;
-    if (wheel && id == alloy) {
-      colour *= vec3(1.08,1.0,0.91);
-      colour += vec3(0.13*top+0.12*top*top);
-    }
+  } else if (id == alloy || id == titanium) {
+    colour += base*(0.22*sky+0.08)+env*0.056;
   }
 
   if (wheel && (id == shell || id == titanium || id == alloy)) {
@@ -376,7 +553,7 @@ ivec4 cx_cockpit() {
     colour += vec3(0.012,0.50,1.0)*spill*(ready ? 0.17 : 0.016);
   } else if (!wheel && id != glass && id != panelLight && id != energy) {
     bool nearby = (local.x < 0.0 ? pu.regs[3].b : pu.regs[3].a) != 0;
-    if (nearby) colour += vec3(1.0,0.38,0.055)*0.12*smoothstep(0.27,0.38,abs(local.x))*top;
+    if (nearby) colour += vec3(1.0,0.38,0.055)*0.12*smoothstep(0.27,0.38,abs(local.x))*sky;
     float turn = float(pu.regs[3].r)*0.000366519;
     vec2 gripPos = mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*(local.xy-vec2(0,-0.16));
     vec2 shadow = vec2(abs(gripPos.x+0.025*key.x)-0.117,max(0.0,abs(gripPos.y+0.028)-0.068));
@@ -410,14 +587,18 @@ ivec4 cx_cockpit() {
       glow += cx_arc_lamp(rest.x>0.0,i)*(0.16*exp2(-0.036*d2)+0.074*exp2(-0.007*d2));
     }
     // Keep a dark divider between adjacent lenses.
-    colour += glow*(id == recess ? 0.38 : 1.0);
+    colour += glow*(id == recess ? 0.38 : 1.0)*2.1;
   }
+  // The baked visibility already attenuates the base pigment. Apply it
+  // to the reflected light too, especially under the lip and in the seals.
+  if (!wheel && id != energy && id != panelLight && id != fairing)
+    colour *= 1.0-0.85*uv.x;
   // The same light passes the far dash before it catches the nearer
   // yoke and grips. Use actual view depth so steering carries the glint.
   float power = float(pu.regs[0].r)*0.001;
   if (power > 0.0) {
     float pulse = float(pu.regs[0].g)*0.001;
-    float path = clamp((0.72-v_tc[4].z)*2.0,0.0,1.0);
+    float path = clamp((0.72+position.z)*2.0,0.0,1.0);
     float delta = 1.42*(1.0-pulse)-path;
     float wave = exp2(-43.0*delta*delta)*smoothstep(0.0,0.18,pulse);
     vec3 tint = mix(vec3(0.035,0.59,1.0),vec3(0.10,1.0,0.76),smoothstep(0.1,0.68,path));
@@ -426,16 +607,17 @@ ivec4 cx_cockpit() {
       colour += power*(0.50+1.85*pulse)*vec3(0.82,1.45,1.85)*(1.0-radius*radius);
     } else if (id == panelLight) {
       colour += power*(0.51+1.82*wave)*vec3(1.0,1.2,1.9);
-    } else if (id == shell || id == alloy || id == titanium || id == carbon || id == grip || id == paddle) {
+    } else if (id == shell || id == alloy || id == titanium || id == carbon || id == grip || id == paddle ||
+               id == fairing || id == deck) {
       // Grazing light from the glass catches the bevels as they turn.
       float edge = pow(max(0.0,dot(n,normalize(vec3(-view.x,0.75,-0.38)))),2.0);
-      float shine = 0.003+0.07*edge+0.055*rim+0.025*top*top;
+      float shine = 0.003+0.07*edge+0.055*rim+0.025*sky*sky;
       float wash = (0.25+0.8*metal+0.65*coat)*(0.65+0.86*pulse+6.6*wave);
       colour += tint*power*shine*wash;
     }
   }
   if (phase>=2 && (id == shell || id == titanium || id == alloy || id == carbon || id == grip))
-    colour += (phase==3 ? vec3(1.0,0.36,0.035) : vec3(0.10,0.75,1.0))*(0.005+0.095*top*top)*(0.012+metal);
+    colour += (phase==3 ? vec3(1.0,0.36,0.035) : vec3(0.10,0.75,1.0))*(0.005+0.095*sky*sky)*(0.012+metal);
   colour = sqrt(max(colour,vec3(0.0)));
   colour = min(colour,vec3(0.78))+0.22*(1.0-exp(-max(colour-0.78,vec3(0.0))/0.22));
   return ivec4(round(clamp(colour,0.0,1.0)*255.0),255);
@@ -470,15 +652,7 @@ ivec4 cx_material(uint flags) {
   if ((flags & 2u) != 0u) pigment *= texture(tex[0], uv);
   vec3 base = mix(pow((pigment.rgb + 0.055) / 1.055, vec3(2.4)), pigment.rgb / 12.92,
                   lessThanEqual(pigment.rgb, vec3(0.04045)));
-  // The same four liveries as the GX selector. Only change the blue part of the paint,
-  // preserving its wear, silver chips, the gold band, stripes, decals and light colours.
-  int variant = pu.regs[1].a;
-  if (v_c1.a > 0.5 && variant != 0) {
-    float blue = max(0.0, base.b - max(base.r, base.g));
-    vec3 paint = variant == 1 ? vec3(0.91, 0.015, 0.012) :
-                 variant == 2 ? vec3(0.026, 0.58, 0.014) : vec3(0.043, 0.045, 0.053);
-    base = mix(base, vec3(base.r) + blue * paint, smoothstep(0.05, 0.5, blue / max(0.001, base.b)));
-  }
+  if (v_c1.a > 0.5) base = cx_livery(base, pu.regs[1].a);
 
   vec3 n = normalize(v_tc[1]);
   if ((flags & 4u) != 0u) {

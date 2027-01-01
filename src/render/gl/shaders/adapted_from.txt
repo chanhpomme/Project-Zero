@@ -9,15 +9,22 @@
 # Its TEV inputs without arrays are gx_linux.frag's, which macOS uses too; instead of kAlphaTest OpenGL compiles the
 # shader with "discard" defined as nothing (gl_draw.cpp create_programs).
 # sha256                                                          vulkan      opengl
-3d12064cefa9b645aa2e685d4dccae9b317600abce91dac77f1c607d9ce461a7  gx.vert     gx.vert
-f76fb1de75937ee136503ca4fa71815fc3097c03bc5722c27fa8be22b2b9c97b  gx.frag     gx.frag
-f76fb1de75937ee136503ca4fa71815fc3097c03bc5722c27fa8be22b2b9c97b  gx.frag     gx_linux.frag (Linux: gx.frag with the TEV inputs chosen without arrays)
+cf73af66d4910d0f2cec7655900926e36f73c5750cbaf41c8c14c1a296089625  gx.vert     gx.vert
+20dbb6bec985e39a431bd68761f9989b725fe5df6a1af61d1b602d1f5a194d3a  gx.frag     gx.frag
+20dbb6bec985e39a431bd68761f9989b725fe5df6a1af61d1b602d1f5a194d3a  gx.frag     gx_linux.frag (Linux: gx.frag with the TEV inputs chosen without arrays)
 8ca325891a67517727a915e506b2a0998acbaa602c8f6c8ed42fdf9a1c9ebae9  copy.vert   copy.vert
-7b4b842da75d904ab30db2fe26047ad6c8b7f84d891f94f28e2c1dceea264a1a  copy.frag   copy.frag
+590b2437bcccc82e29d50c3ff175e89fb5590a21dc438820511c9bb45bd1c3a2  copy.frag   copy.frag
 c87fb71f1f46243a8dc93ab1f66a8a53d9bdc0e0fd1061ce49dd896585262c42  clear.frag  gl_draw.cpp:clear_efb (GL clears with glClear)
 c4e52244dd31177d164222a9e4010deba125241ccf05e509db597268dbae25f7  post.vert   post.vert
 7601f34ac7a0726096f9aea6d31d3faa3423be3bce5730a767c127f51b691ae1  fxaa.frag   fxaa.frag
 08730895d44ea56781e8054cb29caee15b394b08ad95b8a52ec5efbb77964201  smaa.vert   smaa.vert
 0f6e9c5c4c9eab7ee6613cdae779f02b3be291e1665eac2c1a0187addb386295  smaa.frag   smaa.frag
 38f0fc0542a1bf6d919577cce21d2405d1b02f4da8d7d86e593d9c28663a28d6  present.frag present.frag
-2d876e38b05de128527c9967b4260c85d7e18796867838182b5c253e67b1b312  cx_material.glsl  (shared by both backends)
+a3f40caeed97592c2441c280abda6dedae211b436243593c82f6cde332a8e95c  cx_material.glsl  (shared by both backends)
+12ad3faec9c39e3815e16e50858bbc22feb95027352c0002f48a105c9a0b4658  cx_city.glsl  (shared by both backends)
+71c10c237cc5f7b5ba2cbffa99834aaa98162203ca6c33bfcb90012d2b952009  cx_road.glsl  (shared by both backends)
+35cbdf6034600f51e63acca2017126f0f883ba3a61203dd546e5d68b5199fb5f  cx_twist.glsl  (shared by both backends)
+8de4abe64ce0712e31f26c0a24785fd44723e485162bb2a1c71b95e323edad04  cx_sky.glsl  (shared by both backends)
+1d36cef12ce6b729cbb236cccfc9cd086d595ba12cf055ab45cbd6d678369573  cx_lens.glsl  (shared by both backends)
+66aa754829997b651beb9cd51e9f567c26373240bd6f8c5270097e2931fae2ed  cx_circuits.glsl  (shared by both backends)
+8958769c4dd5e3d07ed3c303b642f6765501c02fbeb9ff4945d7879b46c67f68  cx_venues.glsl  (shared by both backends)

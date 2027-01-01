@@ -433,6 +433,7 @@ void VulkanBackend::begin_frame() {
     collect_gpu_time(f);
     collect_thumbnail(f);
   }
+  ++stream_generation_;
   f.vring.head = f.uring.head = f.sring.head = 0;
   for (Image& i : f.dead_images) destroy_image(i);
   f.dead_images.clear();

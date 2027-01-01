@@ -33,6 +33,7 @@
 #include "main/camera.h"
 #include "main/car.h"
 #include "main/car_marker.h"
+#include "main/cx_courses.h"
 #include "main/driver.h"
 #include "main/enemy_ctrl.h"
 #include "main/effect.h"
@@ -599,7 +600,6 @@ GAME_EVENT_WRAPPER(game_event_effect_draw, effect_draw)
 GAME_EVENT_WRAPPER(game_event_effect_post_draw, effect_hboard_plane_draw)
 GAME_EVENT_WRAPPER(game_event_car_marker_update, car_marker_update)
 GAME_EVENT_WRAPPER(game_event_car_marker_draw, car_marker_draw)
-GAME_EVENT_WRAPPER(game_event_sprite_order_draw, sprite_order_draw)
 GAME_EVENT_WRAPPER(game_event_fog_off, screen_fog_off)
 GAME_EVENT_WRAPPER(game_event_burner_update, burner_update_all)
 GAME_EVENT_WRAPPER(game_event_burner_draw, burner_draw_all)
@@ -609,8 +609,26 @@ GAME_EVENT_WRAPPER(game_event_car_lod, car_models_budget_lod)
 GAME_EVENT_WRAPPER(game_event_stage_calc, stage_update)
 GAME_EVENT_WRAPPER(game_event_bg_update, bg_update)
 GAME_EVENT_WRAPPER(game_event_fog_main, screen_fog_set)
-GAME_EVENT_WRAPPER(game_event_stage_draw, stage_draw_mesh_objects)
-GAME_EVENT_WRAPPER(game_event_bg_draw, bg_draw)
+static void game_event_stage_draw(void* arg) {
+    (void)arg;
+    if (cx_course_supported(stage_get_course()) && GXPortTwistRoadEnabled()) GXPortTwistView(GX_PORT_TWIST_BEGIN);
+    stage_draw_mesh_objects();
+}
+
+static void game_event_bg_draw(void* arg) {
+    (void)arg;
+    BOOL reflect = cx_course_supported(stage_get_course()) && GXPortTwistRoadEnabled();
+    if (reflect) GXPortTwistView(GX_PORT_TWIST_CITY);
+    bg_draw();
+    if (reflect) GXPortTwistView(GX_PORT_TWIST_TRANSLUCENT);
+}
+
+static void game_event_sprite_order_draw(void* arg) {
+    (void)arg;
+    sprite_order_draw(); /* includes the luminous tubes and window glass */
+    if (cx_course_supported(stage_get_course()) && GXPortTwistRoadEnabled()) GXPortTwistView(GX_PORT_TWIST_RESOLVE);
+}
+
 GAME_EVENT_WRAPPER(game_event_phys_draw, phys_draw)
 GAME_EVENT_WRAPPER(game_event_phys_draw_post_bg, phys_draw_post_bg)
 GAME_EVENT_WRAPPER(game_event_phys_shadow, phys_shadow_pre_render)

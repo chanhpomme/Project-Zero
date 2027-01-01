@@ -85,6 +85,7 @@ struct Settings {
   int energy_recharge = kRechargeOriginal;
   bool cockpit_view = false;
   bool cockpit_boost = true;
+  bool twist_road = false;
   // [graphics]
   int backend = kBackendVulkan;
   int window_mode = kWindowed;

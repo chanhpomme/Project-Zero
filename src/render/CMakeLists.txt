@@ -39,7 +39,12 @@ if(APPLE)
   fzgx_shader(gx.vert gx_vert_lines -DWIDE_LINES)
 endif()
 fzgx_shader(gx.vert gx_vert)
-set(FZGX_SHADER_DEPS ${FZGX_SHADER_SRC}/cx_material.glsl)
+set(FZGX_CX_SHADER_DEPS
+    ${FZGX_SHADER_SRC}/cx_sky.glsl
+    ${FZGX_SHADER_SRC}/cx_material.glsl ${FZGX_SHADER_SRC}/cx_road.glsl
+    ${FZGX_SHADER_SRC}/cx_city.glsl ${FZGX_SHADER_SRC}/cx_twist.glsl
+    ${FZGX_SHADER_SRC}/cx_venues.glsl ${FZGX_SHADER_SRC}/cx_circuits.glsl)
+set(FZGX_SHADER_DEPS ${FZGX_CX_SHADER_DEPS})
 fzgx_shader(gx.frag gx_frag ${FZGX_GX_FRAG_OPTIONS})
 fzgx_shader(gx.frag gx_frag_ztex -DZTEX ${FZGX_GX_FRAG_OPTIONS})
 # 0.8.1: constant destination alpha by dual-source blending (vulkan/vk_pipelines.cpp make_gx_pipeline)
@@ -55,7 +60,9 @@ if(LINUX OR APPLE)
 endif()
 set(FZGX_SHADER_DEPS)
 fzgx_shader(copy.vert copy_vert)
+set(FZGX_SHADER_DEPS ${FZGX_SHADER_SRC}/cx_lens.glsl)
 fzgx_shader(copy.frag copy_frag)
+set(FZGX_SHADER_DEPS)
 fzgx_shader(clear.frag clear_frag)
 # Post-process smoothing (vulkan/vk_postaa.cpp): FXAA and SMAA's three passes, which #include the vendored shader code
 # (third_party/fxaa/fxaa.glsl, third_party/smaa/SMAA.hlsl; FZGX_SHADER_DEPS: rebuilt when those change)

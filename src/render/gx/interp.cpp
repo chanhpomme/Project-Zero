@@ -375,7 +375,7 @@ struct PassOp {
   Rect r;
 };
 
-enum class OpKind : uint8_t { Draw, Clear, Copy, Pass };
+enum class OpKind : uint8_t { Draw, Clear, Copy, Pass, Reflection };
 struct Op {
   OpKind kind;
   uint32_t index;
@@ -651,6 +651,8 @@ void record_copy_tex(const EfbCopy& c, TexId id) {
   g_copy_size[id] = {std::max(1, c.half ? c.src.w / 2 : c.src.w), std::max(1, c.half ? c.src.h / 2 : c.src.h)};
 }
 
+void record_reflection(uint32_t phase) { g_cur->ops.push_back({OpKind::Reflection, phase}); }
+
 void record_pass(int mult, const Rect& rect) {
   Recording& r = *g_cur;
   r.ops.push_back({OpKind::Pass, (uint32_t)r.passes.size()});
@@ -875,6 +877,10 @@ bool present_interpolated(float t) {
   std::unordered_map<TexId, TexId> remap;  // the game's EFB copy textures made by this picture -> replay copies
 
   for (const Op& op : b.ops) {
+    if (op.kind == OpKind::Reflection) {
+      gx::reflection_view(be, static_cast<GXPortTwistPhase>(op.index), true);
+      continue;
+    }
     if (op.kind == OpKind::Clear) {
       const ClearOp& c = b.clears[op.index];
       be->clear_efb(c.r, c.color, c.alpha, c.depth, c.rgba, c.z);
@@ -1004,7 +1010,7 @@ bool present_interpolated(float t) {
     }
     std::memcpy(dc.viewport, d.viewport, sizeof dc.viewport);
     dc.scissor = d.scissor;
-    be->draw(dc);
+    gx::draw_with_reflections(*be, dc, true);
     if (!b.sbuf) g_stats.vertex_bytes += (uint64_t)d.v_count * sizeof(GpuVertex) + (uint64_t)d.i_count * 4;
   }
   if (pass_on) be->end_pass();  // (a pass the recording did not end: ended before its display copy)

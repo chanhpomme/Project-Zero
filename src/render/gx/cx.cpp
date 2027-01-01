@@ -64,31 +64,11 @@ bool read_bytes(std::istream& in, void* dest, size_t bytes) {
   return bool(in.read(static_cast<char*>(dest), (std::streamsize)bytes));
 }
 
-TexId load_image(Backend& be, std::istream& in, size_t& pixels_left) {
-#if SDL_VERSION_ATLEAST(3, 4, 0)
-  uint32_t size;
-  if (!read_bytes(in, &size, sizeof size) || size < 24 || size > 32 * 1024 * 1024) return 0;
-  std::vector<uint8_t> bytes(size);
-  if (!read_bytes(in, bytes.data(), size)) return 0;
-  // Bound the PNG dimensions before the decoder allocates its output.
-  auto dimension = [&](int offset) {
-    uint32_t n;
-    std::memcpy(&n, bytes.data() + offset, sizeof n);
-    return SDL_Swap32BE(n);
-  };
-  uint32_t w = dimension(16), h = dimension(20);
-  if (!std::has_single_bit(w) || !std::has_single_bit(h) || w > 4096 || h > 4096 || w * h > pixels_left) return 0;
-  pixels_left -= w * h;
-  using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
-  Surface png(SDL_LoadPNG_IO(SDL_IOFromConstMem(bytes.data(), bytes.size()), true), SDL_DestroySurface);
-  if (!png || png->w != (int)w || png->h != (int)h) return 0;
-  Surface rgba(SDL_ConvertSurface(png.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
-  if (!rgba || rgba->pitch != (int)w * 4) return 0;
+TexId upload_mips(Backend& be, unsigned w, unsigned h, uint8_t* p) {
   const int levels = (int)std::bit_width(std::max(w, h));
   TexId tex = be.create_texture((int)w, (int)h, levels);
   if (!tex) return 0;
   // Box filter in place. The decoded level is no longer needed after upload_texture.
-  auto* p = static_cast<uint8_t*>(rgba->pixels);
   for (int level = 0; level < levels; ++level) {
     be.upload_texture(tex, level, (int)w, (int)h, p);
     if (level + 1 == levels) break;
@@ -104,6 +84,31 @@ TexId load_image(Backend& be, std::istream& in, size_t& pixels_left) {
     h = nh;
   }
   return tex;
+}
+
+TexId load_image(Backend& be, std::istream& in, size_t& pixels_left, uint32_t image_bytes = 0) {
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+  uint32_t size = image_bytes;
+  if (!size && !read_bytes(in, &size, sizeof size)) return 0;
+  if (size < 24 || size > 32 * 1024 * 1024) return 0;
+  std::vector<uint8_t> bytes(size);
+  if (!read_bytes(in, bytes.data(), size)) return 0;
+  // Bound the PNG dimensions before the decoder allocates its output.
+  auto dimension = [&](int offset) {
+    uint32_t n;
+    std::memcpy(&n, bytes.data() + offset, sizeof n);
+    return SDL_Swap32BE(n);
+  };
+  uint32_t w = dimension(16), h = dimension(20);
+  if (!w || !h || w > 4096 || h > 4096 || w * h > pixels_left) return 0;
+  if (!image_bytes && (!std::has_single_bit(w) || !std::has_single_bit(h))) return 0;
+  pixels_left -= w * h;
+  using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+  Surface png(SDL_LoadPNG_IO(SDL_IOFromConstMem(bytes.data(), bytes.size()), true), SDL_DestroySurface);
+  if (!png || png->w != (int)w || png->h != (int)h) return 0;
+  Surface rgba(SDL_ConvertSurface(png.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+  if (!rgba || rgba->pitch != (int)w * 4) return 0;
+  return upload_mips(be, w, h, static_cast<uint8_t*>(rgba->pixels));
 #else
   // Older SDL releases have no PNG decoder. Preserve the stock rendering path on those builds.
   return 0;
@@ -193,8 +198,8 @@ bool read_model(Backend& be, std::ifstream& in, Model& model, const char* name) 
   }
   if (in.peek() != EOF) return false;
   if (&model == &interior) {
-    // The cockpit instruments have their own depth profile. Composite the
-    // transparent windscreen over the track before drawing the opaque dash.
+    // The glass marks the start of the cockpit sequence. It is composited
+    // once the live instrument readouts are available for the reflection.
     std::stable_partition(model.batches.begin(), model.batches.end(), [](const Batch& b) { return b.flags & kBlend; });
   }
   for (auto& b : model.batches) upload_batch(be, b);
@@ -268,6 +273,64 @@ void gx::release_blue_falcon() {
   cockpit = false;
   exterior.release();
   interior.release();
+}
+
+// Periodic relief shared by cloud banks, dust and rock strata. Build the
+// eight noise octaves once, including directional self-shadow at three
+// scales, instead of evaluating them for every sample of both cameras.
+TexId gx::create_weather_map(Backend& be) {
+  constexpr int size = 1024, mask = size - 1;
+  std::vector<float> height(size * size), fine(size * size);
+  uint32_t seed = 0x85745a59;
+  auto noise = [&] {
+    seed = seed * 1664525u + 1013904223u;
+    return float(seed >> 8) * (1.f / 16777216.f);
+  };
+  auto soften = [](float t) { return t * t * (3.f - 2.f * t); };
+  float amplitude = 0.57f;
+  for (int step = 128; step >= 1; step /= 2) {
+    const int dim = size / step;
+    std::vector<float> grid(dim * dim);
+    for (float& sample : grid) sample = noise() - .5f;
+    for (int y = 0; y < size; ++y) {
+      int row = y / step, next = (row + 1) & (dim - 1);
+      float v = soften(float(y % step) / step);
+      auto column = [&](int x) { return grid[row * dim + x] * (1 - v) + grid[next * dim + x] * v; };
+      for (int col = 0; col < dim; ++col) {
+        float a = column(col), b = column((col + 1) & (dim - 1));
+        for (int dx = 0; dx < step; ++dx) {
+          float h = a + (b - a) * soften(float(dx) / step);
+          int i = y * size + col * step + dx;
+          height[i] += amplitude * h;
+          if (step <= 16) fine[i] += amplitude * h;
+        }
+      }
+    }
+    amplitude *= .66f;
+  }
+  std::vector<uint8_t> pixels(size * size * 4);
+  auto byte = [](float x) { return (uint8_t)(255.f * std::clamp(x, 0.f, 1.f) + .5f); };
+  for (int y = 0; y < size; ++y) {
+    for (int x = 0; x < size; ++x) {
+      int i = y * size + x;
+      auto h = [&](int d) { return height[((y + d) & mask) * size + ((x + d / 2) & mask)]; };
+      float relief = (h(2) - h(-2)) * 1.8f + (h(7) - h(-7)) * .8f + (h(22) - h(-22)) * .45f;
+      uint8_t* dst = &pixels[i * 4];
+      dst[0] = byte(.5f + height[i]);
+      dst[1] = byte(.5f + 3.2f * fine[i]);
+      dst[2] = byte(.5f + relief);
+      dst[3] = byte((noise() - .997f) * 334.f);
+    }
+  }
+  return upload_mips(be, size, size, pixels.data());
+}
+
+TexId gx::load_twist_image(const std::filesystem::path& path) {
+  std::ifstream in(path, std::ios::binary | std::ios::ate);
+  if (!in || in.tellg() < 24 || in.tellg() > 32 * 1024 * 1024) return 0;
+  const auto size = static_cast<uint32_t>(in.tellg());
+  size_t pixels_left = 4096 * 2048;
+  return in.seekg(0) ? load_image(*backend(), in, pixels_left, size) : 0;
 }
 
 static bool ensure_model(Model& model, const std::filesystem::path& path, const char* name) {
@@ -423,7 +486,7 @@ static void draw_falcon(VertexUniforms& vu, PixelUniforms& pu, float alpha, bool
       dc.rs.blend_src = GX_BL_SRCALPHA;
       dc.rs.blend_dst = GX_BL_INVSRCALPHA;
     }
-    unsigned flags = inside ? 1u | 256u : 1u;
+    unsigned flags = inside ? kCockpitMaterial : 1u;
     for (int i = 0; i < 3; ++i) {
       if (!b.textures[i]) continue;
       flags |= 2u << i;
@@ -512,14 +575,30 @@ void fzgx::render::gx::draw_cockpit_model(const GXPortCockpit& d, VertexUniforms
   // Keep the spectrum while coasting or cooling down. A first-lap
   // dash plate still lights both gauges for the duration of its boost.
   pu.konst[0][0] = d.boost_unlocked || d.boosting;
+  pu.konst[0][1] = d.twist_road;
+  pu.konst[0][2] = d.variant;
+  pu.konst[0][3] = d.enclosed_course;
+  pu.konst[1][0] = pu.konst[1][1] = 0;  // populated when resolving the view
+  pu.konst[1][2] = 0;  // mirrored instrument panel
+  pu.konst[2][0] = d.ambient.r;
+  pu.konst[2][1] = d.ambient.g;
+  pu.konst[2][2] = d.ambient.b;
+  pu.konst[2][3] = d.in_dark;
+  // The lens of the cockpit itself is also a fallback for standalone previews.
+  float fx = d.scene_projection[0] > 0 ? d.scene_projection[0] : vu.proj[0][0];
+  float fy = d.scene_projection[1] > 0 ? d.scene_projection[1] : vu.proj[0][2];
+  pu.texsize[5][0] = 0.5f * fx;
+  pu.texsize[5][1] = -0.5f * fy;
+  pu.texsize[5][2] = pu.texsize[5][3] = 0.5f;
   pu.regs[1][0] = d.boost_ready || d.boosting;
-  pu.regs[1][1] = d.heading;
-  pu.regs[1][2] = d.roll;
+  // CX bypasses TEV. Carry the local light field in unused combiner rows
+  // so recording and playback keep the sources belonging to this picture.
+  std::memcpy(&pu.stage[1], d.verge, sizeof d.verge);
+  std::memcpy(&pu.stage[11], d.rail_axis, sizeof d.rail_axis);
   pu.regs[1][3] = int(d.speed);
   pu.regs[2][0] = d.course_light.r;
   pu.regs[2][1] = d.course_light.g;
   pu.regs[2][2] = d.course_light.b;
-  pu.regs[2][3] = d.light_phase;
   pu.regs[3][0] = int(1000 * d.steer);
   pu.regs[3][1] = int(100 * d.strafe);
   pu.regs[3][2] = d.nearby_left;

@@ -251,12 +251,15 @@ static u8 s_camera_car_order[CAMERA_CAR_NUM];
  * race so retries and rescues restore the selection without adding a row to the save data. */
 static bool s_cx_cockpit_selected;
 static bool s_cx_cockpit_was_active;
-typedef struct YokeAxis {
+static f32 s_cx_scene_projection[2];
+typedef struct CockpitAxis {
     f32 position;
     f32 velocity;
-} YokeAxis;
-static YokeAxis s_cx_yoke_steer;
-static YokeAxis s_cx_yoke_pitch;
+} CockpitAxis;
+static CockpitAxis s_cx_yoke_steer;
+static CockpitAxis s_cx_yoke_pitch;
+static CockpitAxis s_cx_lean, s_cx_surge;
+static f32 s_cx_last_speed;
 static GXPortCockpitBoost s_cx_boost;
 static f32 s_cx_boost_ramp;
 
@@ -950,6 +953,12 @@ void camera_set_view(u8 view) {
         g_gxutil_projection[3] /= spread;
         GXSetProjectionv(g_gxutil_projection);
     }
+    /* Preserve the road projection before the screen effects switch to 2D.
+     * The cockpit has a separate, fixed field of view. */
+    if (view == 0) {
+        s_cx_scene_projection[0] = g_gxutil_projection[1];
+        s_cx_scene_projection[1] = g_gxutil_projection[3];
+    }
     camera_sound_update();
     /* port: the frame interpolation's tag of the view (docs/FRAMERATE.md; nothing changes in the game) */
     GXPortInterpView(view, view_mtx);
@@ -1402,6 +1411,16 @@ bool camera_cockpit_active(void) {
 f32 camera_cockpit_steer(void) { return s_cx_yoke_steer.position; }
 f32 camera_cockpit_pitch(void) { return s_cx_yoke_pitch.position; }
 
+void camera_cockpit_projection(f32 out[2]) {
+    out[0] = s_cx_scene_projection[0];
+    out[1] = s_cx_scene_projection[1];
+}
+
+void camera_cockpit_eye(f32* lean, f32* surge) {
+    *lean = s_cx_lean.position;
+    *surge = s_cx_surge.position;
+}
+
 GXPortCockpitBoost camera_cockpit_boost(void) {
     return GXPortCockpitBoostEnabled() ? s_cx_boost : (GXPortCockpitBoost){0};
 }
@@ -1434,21 +1453,33 @@ static void camera_update_cockpit_boost(u32 flags, f32 speed) {
     }
 }
 
-/* Critically damp the visible yoke once per simulation tick, independent of HUD redraws.
- * A step reaches 92% in six ticks (~100 ms). The machine still gets the original input. */
-static void camera_update_yoke_axis(YokeAxis* axis, f32 target) {
+/* Integrate a critically damped spring once per simulation tick, independent of HUD redraws.
+ * decay = exp(-omega) for one tick. The machine still gets the original input. */
+static void camera_update_cockpit_axis(CockpitAxis* axis, f32 target, f32 omega, f32 decay) {
     if (!s_cx_cockpit_was_active) {
         axis->position = target;
         axis->velocity = 0.0f;
         return;
     }
 
-    const f32 omega = 0.7f;
-    const f32 decay = 0.4965853f; /* exp(-omega) for one tick */
     f32 offset = axis->position - target;
     f32 slope = axis->velocity + omega * offset;
     axis->position = target + (offset + slope) * decay;
     axis->velocity = (axis->velocity - omega * slope) * decay;
+}
+
+/* Lean into a turn, then settle back against the seat on acceleration. Use actual change
+ * in speed so holding the throttle at cruising speed adds no motion. Ignore camera cuts. */
+static void camera_update_cockpit_motion(const Car* car, f32 speed) {
+    const f32 delta = s_cx_cockpit_was_active ? speed - s_cx_last_speed : 0.0f;
+    s_cx_last_speed = speed;
+    const f32 lean = 0.72f * car->input_steer + 0.28f * car->input_strafe;
+    const f32 surge = fmaxf(-1.0f, fminf(1.0f, -delta / 14.0f));
+    /* The wheel reaches 92% in six ticks. The pilot settles more slowly. */
+    camera_update_cockpit_axis(&s_cx_yoke_steer, car->input_steer, 0.7f, 0.4965853f);
+    camera_update_cockpit_axis(&s_cx_yoke_pitch, car->input_pitch, 0.7f, 0.4965853f);
+    camera_update_cockpit_axis(&s_cx_lean, lean, 0.34f, 0.7117703f);
+    camera_update_cockpit_axis(&s_cx_surge, surge, 0.26f, 0.7710516f);
 }
 
 /* Non-zero in CAMERA_MODE_FIX; 0 without a manager and with CAMERA_MGR_FLAG_STATE. Caller: bg_setup_view. */
@@ -2590,8 +2621,7 @@ static void game_camera_exec(void* arg) {
             }
             cockpit = camera_cockpit_active();
             if (cockpit) {
-                camera_update_yoke_axis(&s_cx_yoke_steer, car->input_steer);
-                camera_update_yoke_axis(&s_cx_yoke_pitch, car->input_pitch);
+                camera_update_cockpit_motion(car, speed);
                 camera_update_cockpit_boost(flags, speed);
                 /* Sit at the pilot's eye immediately, even after a quick double tap. Aim five degrees
                  * down to leave track visible above the dashboard, retaining the smoothed hill pitch. */

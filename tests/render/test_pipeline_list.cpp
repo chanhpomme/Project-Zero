@@ -113,6 +113,98 @@ static void test_keys() {
   }
 }
 
+#ifdef __APPLE__
+static void test_fragments() {
+  std::set<std::pair<uint32_t, Fragment>> variants;
+  for (const auto& v : kVariants) {
+    CHECK(v.key < kPipelineKeyCount);
+    CHECK(!pipeline_key_state(v.key).z_texture);  // only tev() supplies the last texel
+    CHECK(pipeline_key(pipeline_key_state(v.key)) == v.key);
+    CHECK(variants.emplace(v.key, v.fragment).second);
+  }
+  VertexUniforms vu{};
+  PixelUniforms pu{};
+  for (uint32_t i = 0; i < 4; ++i) pu.swap[0][i] = i;
+  auto match = [&](uint32_t key, Fragment kind) {
+    const uint32_t slot = draw_slot(key, vu, pu);
+    if (kind == Fragment::General) return slot == key;
+    return slot >= kFirstVariant && slot < kPipelineSlots && kVariants[slot - kFirstVariant].key == key &&
+           kVariants[slot - kFirstVariant].fragment == kind;
+  };
+  auto stage = [&](unsigned i, uint32_t rgb, uint32_t a, uint32_t order, uint32_t ind = 0) {
+    pu.misc[0] = i + 1;
+    pu.stage[i][0] = rgb;
+    pu.stage[i][1] = a;
+    pu.stage[i][2] = order;
+    pu.stage[i][3] = ind;
+  };
+  constexpr uint32_t key = 0x5c2c4;
+  CHECK(match(key, Fragment::General));
+  stage(0, 0x8fa8f, 0x80bff, 0x1c6010);
+  CHECK(match(key, Fragment::Plain));
+  CHECK(match(key | (1u << 17), Fragment::General));
+  pu.stage[0][2] |= 23u << 25;
+  CHECK(match(key, Fragment::Surface));
+  pu.swap[0][0] = 2;
+  CHECK(match(key, Fragment::General));
+  pu.swap[0][0] = 0;
+  vu.counts[3] = 1;
+  CHECK(match(key, Fragment::General));
+  vu.counts[3] = 0;
+  stage(1, 0x80e8f, 0x801ff, 0x1e6021);
+  CHECK(match(key, Fragment::Surface));
+  pu.stage[1][2] ^= 1u << 11;  // K1 instead of K0
+  CHECK(match(key, Fragment::General));
+  stage(1, 0x80c8f, 0x801ff, 0x1e6021);
+  stage(2, 0x80fff, 0x80e27, 0x806832);
+  CHECK(match(key, Fragment::Surface));
+  stage(3, 0x8f980, 0x801ff, 0x1f6854, 0xda208);
+  CHECK(match(key, Fragment::General));  // missing indirect stage
+  pu.misc[1] = 1;
+  CHECK(match(key, Fragment::Indirect));
+  pu.stage[3][2]--;  // wrong coordinate for the ripple offset
+  CHECK(match(key, Fragment::General));
+  pu.stage[3][2]++;
+  pu.stage[3][3] |= 1u << 20;  // add previous coordinate
+  CHECK(match(key, Fragment::General));
+  pu.misc[1] = 0;
+  stage(1, 0x00ff8, 0x801ff, 0x1e6021);
+  CHECK(match(key, Fragment::General));
+  stage(2, 0x80fff, 0x80e27, 0x806832);
+  CHECK(match(key, Fragment::General));  // a clamp between the two emboss stages
+  stage(2, 0xc0ff8, 0x801ff, 0x6832);
+  CHECK(match(key, Fragment::Surface));
+  pu.stage[2][1] ^= 1u << 19;  // different clamp
+  CHECK(match(key, Fragment::General));
+  stage(1, 0xc8fe8f, 0xc801ff, 0x1e6801);
+  CHECK(match(key, Fragment::General));  // REG2 has no consumer
+  stage(2, 0x8068f, 0x801ff, 0x1e6822);
+  CHECK(match(key, Fragment::Surface));
+  pu.stage[0][2] = 0x1c6010 | (29u << 25);
+  CHECK(match(key, Fragment::Venue));
+  pu.stage[1][2] ^= 1u << 11;
+  CHECK(match(key, Fragment::General));
+  stage(0, 0x8482f, 0x8050f, 0x1c6700);
+  CHECK(match(0x4c2c4, Fragment::Sprite));
+  stage(0, 0x8f8ef, 0x80f37, 0x1c6700);
+  CHECK(match(0x4c094, Fragment::Sprite));
+  pu.stage[0][2] |= 1u << 23;
+  CHECK(match(0x4c094, Fragment::General));
+  stage(0, 0x8f28f, 0x803ff, 0x1c6010);
+  stage(1, 0x8fe0f, 0x80f87, 0x1e77ff);
+  CHECK(match(0x4c094, Fragment::Sprite));
+  CHECK(match(0x44094, Fragment::Sprite));
+  pu.stage[1][2] |= 1u << 23;
+  CHECK(match(0x44094, Fragment::Sprite));  // second stage does not sample a texture
+  pu.stage[1][2] ^= 1u << 11;
+  CHECK(match(0x44094, Fragment::General));
+  pu.efb[2] = gx::kCockpitMaterial;
+  CHECK(match(0x44000, Fragment::Cockpit));
+  pu.efb[2] = gx::kInstrumentMaterial;
+  CHECK(match(0x44000, Fragment::General));
+}
+#endif
+
 static void test_list(const fs::path& dir) {
   const fs::path file = dir / kLearnedListName;
   const std::string path = utf8(file);
@@ -213,6 +305,9 @@ int main(int argc, char** argv) {
   fs::remove_all(dir, ec);
   fs::create_directories(dir);
   test_keys();
+#ifdef __APPLE__
+  test_fragments();
+#endif
   test_list(dir);
   std::printf("%d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;

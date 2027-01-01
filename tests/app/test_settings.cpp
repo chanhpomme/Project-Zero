@@ -161,6 +161,13 @@ static void test_blue_falcon_2026() {
   const auto restored_cockpit = st::from_text(st::to_text(no_fx));
   CHECK(restored_cockpit.cockpit_view && !restored_cockpit.cockpit_boost && restored_cockpit.falcon_boost);
   CHECK(st::restart_needed(cockpit, restored_cockpit).empty());
+  const auto* twist = st::find_field("fzero_cx", "twist_road");
+  CHECK(twist && twist->kind == st::Field::kBool && twist->apply == st::Apply::Live);
+  CHECK(!original.twist_road);
+  const auto track = st::from_text("[fzero_cx]\ntwist_road = 1\n");
+  CHECK(track.twist_road && !track.blue_falcon_2026 && !track.cockpit_view);
+  CHECK(st::from_text(st::to_text(track)).twist_road);
+  CHECK(st::restart_needed(original, track).empty());
   CHECK(original.energy_recharge == st::kRechargeOriginal);
   CHECK(st::from_text("[fzero_cx]\nenergy_recharge = 0\n").energy_recharge == st::kRechargeOriginal);
   CHECK(st::from_text("[fzero_cx]\nenergy_recharge = 1\n").energy_recharge == st::kRechargeSweep);

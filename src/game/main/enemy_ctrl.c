@@ -32,6 +32,8 @@
 #include "main/bitmap.h"
 #include "main/burner.h"
 #include "main/camera.h"
+#include "main/cx_twist_geometry.h"
+#include "main/cx_courses.h"
 #include "main/effect.h"
 #include "main/face.h"
 #include "main/font.h"
@@ -2052,20 +2054,36 @@ static void hud_cockpit_lighting(GXPortCockpit* panel, const Car* car) {
     const s16 id = stage_get_course();
     const u8 venue = (u32)id < COURSE_ID_NUM ? g_course_venue[id] : 0;
     const LightDesc* key = g_bg_car_light_lists[venue][0];
-    const CarCourse* course = car->course;
+    const Camera* cam = &camera_get_game_cameras()[0];
+    Vec source = {-key->dir.x, -key->dir.y, -key->dir.z};
     panel->key_light = key->color;
     panel->course_light = g_bg_game_light_lists[venue][0]->color;
-    for (s32 i = 0; i < 3; i++) {
-        panel->light_dir[i] = -(key->dir.x * car->orientation[0][i] + key->dir.y * car->orientation[1][i] +
-                                key->dir.z * car->orientation[2][i]);
+    panel->ambient = g_bg_game_light_lists[venue][0]->amb_color;
+    camera_cockpit_projection(panel->scene_projection);
+    /* Match the car's dark zones even while the cockpit hides its exterior.
+     * The box query borrows the game's current matrix. */
+    if (g_coli_course != NULL) {
+        mathutil_mtxA_push();
+        panel->in_dark = coli_course_box_flags(&car->pos, 0x2000) != 0;
+        mathutil_mtxA_pop();
     }
-    panel->heading = (u16)mathutil_atan2(panel->forward_x, -panel->forward_z);
-    panel->roll = mathutil_atan2(car->orientation[1][0], car->orientation[1][1]);
-    /* Whole cycles per lap avoid a jump at the line. Pause and reversing follow the car. */
-    if (course->lap_length > 0.0f) {
-        const f32 cycles = fmaxf(1.0f, roundf(course->lap_length / 240.0f));
-        const f32 phase = course->lap_distance / course->lap_length * cycles;
-        panel->light_phase = (u16)(s32)((phase - floorf(phase)) * 65536.0f);
+    /* The positional car light uses GX's gentle distance attenuation. */
+    if (key->dist_func == GX_DA_GENTLE && key->ref_dist > 0 && key->ref_bright > 0 && key->ref_bright < 1) {
+        PSVECSubtract(&key->pos, &cam->eye, &source);
+        f32 k = (1.0f - key->ref_bright) / (key->ref_bright * key->ref_dist);
+        f32 power = 1.0f / (1.0f + k * PSVECMag(&source));
+        panel->key_light.r = (u8)(key->color.r * power);
+        panel->key_light.g = (u8)(key->color.g * power);
+        panel->key_light.b = (u8)(key->color.b * power);
+    }
+    panel->twist_road = cx_course_mute_city(id) && GXPortTwistRoadEnabled();
+    panel->enclosed_course = panel->twist_road && id == 3;
+    for (s32 i = 0; i < 3; i++) {
+        panel->light_dir[i] = source.x * car->orientation[0][i] + source.y * car->orientation[1][i] +
+                              source.z * car->orientation[2][i];
+    }
+    if (panel->twist_road) {
+        cx_twist_lighting(panel, &cam->eye, cam->view_mtx);
     }
 }
 
@@ -2095,6 +2113,7 @@ void hud_draw_cockpit(void) {
     panel.energy = car->energy;
     panel.steer = camera_cockpit_steer();
     panel.pitch = camera_cockpit_pitch();
+    camera_cockpit_eye(&panel.lean, &panel.surge);
     panel.strafe = car->input_strafe;
     /* Follow the mapped race input, including the game's digital ramp. A simultaneous
      * squeeze cancels on that axis, so retain the two independent trigger travels. */
@@ -2127,10 +2146,14 @@ void hud_draw_cockpit(void) {
     panel.lap_minutes = course->lap_times[0].min;
     panel.lap_seconds = course->lap_times[0].sec;
     panel.lap_millis = course->lap_times[0].msec;
+    panel.practice = (g_game_settings.flags & GAME_SETTINGS_FLAG_PRACTICE) != 0;
+    panel.best_minutes = course->best_lap_time.min;
+    panel.best_seconds = course->best_lap_time.sec;
+    panel.best_millis = course->best_lap_time.msec;
     /* Briefly use the same two LCD rows for GX's crossing time and gap. */
     const RaceMsg* message = race_msg_get(0);
     const u32 flags = g_enemy_ctrl_work.screen_flags[0];
-    if (message->lap_timer && (flags & ENEMY_CTRL_SCREEN_LAP_TIMES)) {
+    if (!panel.practice && message->lap_timer && (flags & ENEMY_CTRL_SCREEN_LAP_TIMES)) {
         panel.last_lap = TRUE;
         panel.lap_minutes = (message->lap_time >> 20) & 255;
         panel.lap_seconds = (message->lap_time >> 12) & 255;
@@ -2138,7 +2161,7 @@ void hud_draw_cockpit(void) {
     }
     u32 gap;
     BOOL ahead;
-    if (message->gap_timer && (flags & 0x00400000u) && race_msg_gap(message, &gap, &ahead)) {
+    if (!panel.practice && message->gap_timer && (flags & 0x00400000u) && race_msg_gap(message, &gap, &ahead)) {
         panel.gap_sign = ahead ? -1 : 1;
         panel.minutes = (gap >> 20) & 255;
         panel.seconds = (gap >> 12) & 255;

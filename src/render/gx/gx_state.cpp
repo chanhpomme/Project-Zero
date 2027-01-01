@@ -1120,6 +1120,8 @@ void GXCopyDisp(void* dest, GXBool clear) {
     // the game asks (GXSetDither); nothing changes while the option is off
     c.six_bit = console_colour() != 0 && g.pixel_fmt == GX_PF_RGBA6_Z24;
     c.dither = c.six_bit && g.dither;
+    c.twist_lighting = g.twist_lighting;
+    g.twist_lighting = false;
     be->copy_to_display(c, dest);
     if (interp::g_recording) interp::record_copy_disp(c, dest);  // ends the picture's recording
     apply_pending_efb_size();  // (the new EFB gets the game's clear below)

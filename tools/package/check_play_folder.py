@@ -14,7 +14,7 @@ and package_play_folder_update (tests/cmake/v090_package.cmake).
   python -I tools/package/check_play_folder.py FOLDER [--source REPO] [--build BUILD] [--sdl3 FILE] [--symbols DIR]
                                                       [--zip FILE] [--player-folder]
       The folder in the release layout: at the top exactly ProjectZero.exe, SDL3.dll, HOW_TO_PLAY.txt, "Restore a save
-      backup.bat" and licenses\\ (--player-folder: an updated player's folder, which may also have data\\, save\\ and
+      backup.bat", fzero-cx\\ and licenses\\ (--player-folder: an updated player's folder, which may also have data\\, save\\ and
       symbols\\); licenses\\ holds exactly the table's files and the program's own licence (a byte copy of LICENSE),
       each with its copyright notice; HOW_TO_PLAY.txt is the repository's text with CRLF line ends; the batch file
       starts the program with --restore-saves --console; ProjectZero.exe has its application manifest (Common
@@ -413,7 +413,19 @@ def check_folder(args, rows, program, problems):
         problems.add(f"{name} is missing in {folder}")
     if "licenses" not in top:
         problems.add(f"licenses is missing in {folder}")
-    for name in sorted(top - want_files - {"licenses"}):
+    art = os.path.join(folder, "fzero-cx")
+    textures = {"twist-night.png", "twist-district.png"}
+    if not os.path.isdir(art):
+        problems.add(f"fzero-cx is missing in {folder}")
+    else:
+        if not args.player_folder and set(os.listdir(art)) != textures:
+            problems.add(f"{art} must contain exactly the two Twist Road textures in a release")
+        for name in sorted(textures):
+            image = os.path.join(art, name)
+            original = os.path.join(source, "src", "render", "art", name)
+            if not os.path.isfile(image) or read_bytes(image) != read_bytes(original):
+                problems.add(f"{image} is missing or differs from src/render/art/{name}")
+    for name in sorted(top - want_files - {"licenses", "fzero-cx"}):
         if name in extras and os.path.isdir(os.path.join(folder, name)):
             continue
         problems.add(f"{folder} has {name}, which a play folder does not have"

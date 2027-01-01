@@ -19,6 +19,8 @@
 /* clang-format off */
 #include "game.h"
 #include "main/bg_cas.h"
+#include "main/cx_city_geometry.h"
+#include "main/cx_courses.h"
 #include "dol/avdisp_mat.h"
 #include "dol/avload.h"
 #include "dol/avsystem.h"
@@ -2776,12 +2778,128 @@ s32 bg_met_object_func(s32 index, void* item) {
 /* @orig main_rel 0x001013C0 */
 void bg_mut_load(void) {}
 
+/* port: base layers of bg_mut.tpl. Keep the holograms and dash markers on their
+ * original path. Both model LODs reference the same TPL slots. */
+static GXPortTwistMaterial bg_mut_material(u16 slot) {
+    if (slot == 6 || slot == 13 || slot == 98 || slot == 101) {
+        return GX_PORT_TWIST_GLASS; /* pods and skybridges, inset galleries, distant towers */
+    }
+    if (slot == 10 || (slot >= 19 && slot <= 24) || (slot >= 27 && slot <= 35)) {
+        return GX_PORT_TWIST_SIGN; /* rotating marquee, trackside monitors, advertisements */
+    }
+    if (slot == 15 || slot == 16 || slot == 17 || slot == 100 || slot == 103 || slot == 104) {
+        return GX_PORT_TWIST_METAL; /* dark and light shell panels, distant tower cladding */
+    }
+    if (slot == 113) return GX_PORT_TWIST_SKY;
+    if (slot == 115) return GX_PORT_TWIST_HORIZON;
+    if (slot == 114) return GX_PORT_TWIST_GROUND;
+    if (slot == 111) return GX_PORT_TWIST_DISTRICT;
+    if (slot == 124 || slot == 125) return GX_PORT_TWIST_STAR;
+    if (slot == 11) return GX_PORT_TWIST_BEACON;
+    return GX_PORT_TWIST_NONE;
+}
+
+/* Sonic Oval's bg_com.tpl interleaves the Mute City textures with casino art.
+ * The roulette wheel, counters, chips and TV displays keep their own graphics.
+ * Leave the lasers, glare sprites and extra reflection masks on their GX path. */
+static GXPortTwistMaterial bg_com_material(u16 slot) {
+    if (slot == 69 || slot == 76 || slot == 120 || slot == 122) return GX_PORT_TWIST_GLASS;
+    if ((slot >= 19 && slot <= 24) || slot == 32 || slot == 46 || slot == 47 || slot == 49 ||
+        slot == 52 || slot == 59 || slot == 60 || slot == 73 || (slot >= 81 && slot <= 86) ||
+        (slot >= 89 && slot <= 96) || slot == 99) return GX_PORT_TWIST_SIGN;
+    if (slot == 31 || slot == 40 || slot == 51 || slot == 78 || slot == 79 || slot == 121) {
+        return GX_PORT_TWIST_METAL;
+    }
+    if (slot == 137) return GX_PORT_TWIST_SKY;
+    if (slot == 139) return GX_PORT_TWIST_HORIZON;
+    if (slot == 138) return GX_PORT_TWIST_GROUND;
+    if (slot == 133) return GX_PORT_TWIST_DISTRICT;
+    if (slot == 152 || slot == 153) return GX_PORT_TWIST_STAR;
+    if (slot == 74) return GX_PORT_TWIST_BEACON;
+    return GX_PORT_TWIST_NONE;
+}
+
+/* The transparent lip of MUT_GROUND_A's horizon writes depth before the dome can
+ * fade into it. Move the dome ahead of the horizon and Sonic Oval's extra glare
+ * layer. Only the native headers move, so the exact GX order can be restored. */
+static s32 s_mut_sky_index = -1;
+
+static void bg_mut_order_sky(void) {
+    if (s_mut_sky_index < 0 || !g_bg_gma || (u32)s_mut_sky_index >= g_bg_gma->model_count) {
+        return;
+    }
+    GmaModel* sky = g_bg_gma->models[s_mut_sky_index].model;
+    BOOL oval = g_bg_work.bg_id == 17;
+    u32 layers = oval ? 3 : 2;
+    if (!sky || !gma_model_is_native(sky) || (sky->flags & GMA_MODEL_EFFECTIVE) ||
+        sky->opaque_mesh_count != 0 || sky->translucent_mesh_count != 2 + layers) {
+        return;
+    }
+    GmaMesh* mesh = gma_model_first_mesh(sky) + 2;
+    const GmaTexture* textures = gma_model_textures(sky);
+    u16 slot[3];
+    for (u32 j = 0; j < layers; j++) {
+        if (!mesh[j].tex_count || mesh[j].tex_index[0] >= sky->tex_count) return;
+        slot[j] = textures[mesh[j].tex_index[0]].tpl_index;
+    }
+    BOOL cx = cx_course_mute_city(stage_get_course()) && GXPortTwistRoadEnabled();
+    u16 dome = oval ? 137 : 113;
+    u16 horizon = oval ? 139 : 115;
+    if (cx && slot[0] == horizon && slot[layers - 1] == dome && (!oval || slot[1] == 30)) {
+        GmaMesh tmp = mesh[layers - 1];
+        memmove(mesh + 1, mesh, (layers - 1) * sizeof(*mesh));
+        mesh[0] = tmp;
+    } else if (!cx && slot[0] == dome && slot[1] == horizon && (!oval || slot[2] == 30)) {
+        GmaMesh tmp = mesh[0];
+        memmove(mesh, mesh + 1, (layers - 1) * sizeof(*mesh));
+        mesh[layers - 1] = tmp;
+    }
+}
+
+/* bg_load can reuse the same venue across course changes. Retag at stage restart, clearing
+ * the tags for unsupported stages. The option itself is live in the renderer. */
+static void bg_mut_tag_materials(void) {
+    BOOL supported = cx_course_mute_city(stage_get_course());
+    BOOL oval = g_bg_work.bg_id == 17;
+    u32 i;
+
+    s_mut_sky_index = -1;
+    if ((!oval && g_bg_work.bg_id != 1) || g_bg_gma == NULL) {
+        return;
+    }
+    for (i = 0; i < g_bg_gma->model_count; i++) {
+        GmaModel* model = g_bg_gma->models[i].model;
+        u32 j;
+
+        if (model == NULL) {
+            continue;
+        }
+        const char* name = g_bg_gma->models[i].name;
+        if (name && strcmp(name, "MUT_GROUND_A") == 0) {
+            s_mut_sky_index = (s32)i;
+        }
+        for (j = 0; j < model->tex_count; j++) {
+            GmaTexture* tex = &gma_model_textures(model)[j];
+            u32 special = tex->flags & GMA_TEX_TEV_SPECIAL;
+            /* The pod and tower windows also use slot 6 as the first layer's opacity
+             * ahead of a reflection map. Shade the final RGB, preserving that opacity. */
+            if (tex->tex_obj && (!special || (!oval && special == GMA_TEX_ALPHA_ONLY && tex->tpl_index == 6))) {
+                GXPortTwistMaterial material = oval ? bg_com_material(tex->tpl_index) : bg_mut_material(tex->tpl_index);
+                GXPortSetTwistMaterial(tex->tex_obj, supported ? material : GX_PORT_TWIST_NONE);
+            }
+        }
+    }
+}
+
 /* BgFuncs.init */
 /* @orig main_rel 0x001013C4 */
 void bg_mut_init(void) {
     BgMutWork* work = g_bg_work.work;
 
     bg_init_objects();
+    bg_mut_tag_materials();
+    cx_city_geometry_prepare();
+    bg_mut_order_sky();
     work->phys_object = -1;
 }
 
@@ -2795,11 +2913,15 @@ void bg_mut_update(void) { bg_objects_animate_all(); }
 
 /* BgFuncs.free (nothing to do). */
 /* @orig main_rel 0x00101424 */
-void bg_mut_free(void) {}
+void bg_mut_free(void) { cx_city_geometry_free(); }
 
 /* BgFuncs.draw */
 /* @orig main_rel 0x00101428 */
-void bg_mut_draw(void) { bg_draw_objects_default(); }
+void bg_mut_draw(void) {
+    bg_mut_order_sky(); /* live course option */
+    cx_city_geometry_update();
+    bg_draw_objects_default();
+}
 
 /* BgFuncs.unused_18, which nothing calls (empty). */
 /* @orig main_rel 0x00101448 */

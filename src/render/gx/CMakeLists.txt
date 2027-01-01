@@ -1,6 +1,7 @@
 # gx: GX API front end (state tracking, vertex assembly, display lists, texture cache)
 target_sources(fzgx_render PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/cx.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/cx_reflections.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/cockpit.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/gx_state.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/gx_texture.cpp

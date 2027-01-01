@@ -16,6 +16,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "../render.h"
 #include "gx_internal.h"
 #include "interp.h"
 #include "texdecode.h"
@@ -47,6 +48,7 @@ struct CopyEntry {
 
 std::unordered_map<uint64_t, CacheEntry> g_cache;
 std::unordered_map<const void*, CopyEntry> g_copies;
+TexId twist_panorama = 0, twist_district = 0, weather = 0;
 std::vector<uint8_t> g_rgba;
 
 constexpr uint64_t kEvictFrames = 600;  // unused for 10 seconds: free the GPU texture
@@ -281,6 +283,34 @@ void resolve_textures(DrawCall& dc, uint32_t used_maps) {
     dc.samp[m] = sampler_of(t, levels);
     if (options) apply_texture_options(dc.samp[m], levels, perspective);
   }
+
+  // The CX meshes have at most three texture layers. The panorama uses a free
+  // sampler in the recorded draw so the original GX bindings survive the draw.
+  const uint32_t order = dc.pu->stage[0][2], tag = (order >> 25) & 31u;
+  if (tag && (order & 255u) == 0x10u && (used_maps & (1u << GX_TEXMAP1))) {
+    if (tag == GX_PORT_TWIST_DECK || tag == GX_PORT_TWIST_GRATE || tag == GX_PORT_TWIST_TUNNEL_DECK ||
+        tag == GX_PORT_CIRCUIT_DECK || tag == GX_PORT_CIRCUIT_GRATE)
+      g.twist_lighting = true;
+    if ((order & (1u << 31)) && !(used_maps & (1u << GX_TEXMAP7))) {
+      dc.tex[7] = tag == GX_PORT_TWIST_DISTRICT ? twist_district : twist_panorama;
+      dc.samp[7].min_filter = GX_LIN_MIP_LIN;
+      dc.samp[7].max_lod = kLodNoClamp;
+      if (tag == GX_PORT_CIRCUIT_SKY || tag == GX_PORT_CIRCUIT_TERRAIN) {
+        dc.tex[7] = weather;
+        dc.samp[7].wrap_s = dc.samp[7].wrap_t = GX_REPEAT;
+      } else if (tag == GX_PORT_TWIST_DISTRICT) {
+        dc.samp[7].wrap_s = dc.samp[7].wrap_t = GX_MIRROR;
+        dc.samp[7].max_aniso = GX_ANISO_4;
+      }
+      // The sky and its lower skirt overlap. Both evaluate the same continuous
+      // directional sky. Let the nearer mesh replace the farther one.
+      if (tag == GX_PORT_TWIST_SKY || tag == GX_PORT_TWIST_HORIZON || tag == GX_PORT_TWIST_GROUND) {
+        dc.rs.blend_type = GX_BM_BLEND;
+        dc.rs.blend_src = GX_BL_SRCALPHA;
+        dc.rs.blend_dst = GX_BL_INVSRCALPHA;
+      }
+    }
+  }
 }
 
 void register_efb_copy(const void* dest, TexId id, int w, int h, uint32_t fmt, uint32_t bytes, const Rect& src,
@@ -342,12 +372,17 @@ void texture_new_frame() {
 void destroy_all_textures() {
   interp::drop_recordings();  // they draw with these textures
   Backend* be = backend();
+  release_reflections(be);
   if (be) {
+    if (twist_panorama) be->destroy_texture(twist_panorama);
+    if (twist_district) be->destroy_texture(twist_district);
+    if (weather) be->destroy_texture(weather);
     for (auto& [k, e] : g_cache)
       if (e.id) be->destroy_texture(e.id);
     for (auto& [k, c] : g_copies)
       if (c.id) be->destroy_texture(c.id);
   }
+  twist_panorama = twist_district = weather = 0;
   g_cache.clear();
   g_copies.clear();
 }
@@ -610,6 +645,28 @@ namespace {
 inline TexObj* tobj(GXTexObj* o) { return reinterpret_cast<TexObj*>(o); }
 inline const TexObj* tobj(const GXTexObj* o) { return reinterpret_cast<const TexObj*>(o); }
 
+bool twist_road = false;
+
+// avdisp uses map 1 for the first layer. Keep its tag in bits 25..29 and art availability in bit 31,
+// so deferred draws and interpolation retain the material of the texture they actually sample.
+void update_twist_material() {
+  const uint32_t tag = twist_road && g.texmap_loaded[GX_TEXMAP1] ? g.texmap[GX_TEXMAP1].twist_material : 0;
+  auto& order = g.pu.stage[0][2];
+  const bool panorama = twist_panorama && (tag == GX_PORT_TWIST_DECK || tag == GX_PORT_TWIST_GLASS ||
+                                           tag == GX_PORT_TWIST_METAL || tag == GX_PORT_TWIST_CHARGE ||
+                                           tag == GX_PORT_TWIST_GRATE || tag == GX_PORT_TWIST_CHARGE_BASE ||
+                                           (tag >= GX_PORT_TWIST_SKY && tag <= GX_PORT_TWIST_GROUND));
+  const bool relief = weather && (tag == GX_PORT_CIRCUIT_SKY || tag == GX_PORT_CIRCUIT_TERRAIN);
+  const bool has_art = panorama || relief || (tag == GX_PORT_TWIST_DISTRICT && twist_district);
+  pu_set(order, (order & ((1u << 25) - 1)) | ((tag & 31u) << 25) | (has_art ? 1u << 31 : 0u));
+  // Stage 1's spare bits travel with this draw even when another view or
+  // a course transition replaces the bound texture before replay.
+  auto& next = g.pu.stage[1][2];
+  const uint32_t course = tag >= GX_PORT_CIRCUIT_DECK ? g.texmap[GX_TEXMAP1].circuit : 0u;
+  pu_set(next, (next & ((1u << 25) - 1)) | (course << 25));
+  vu_set(g.vu.counts[2], tag ? 4u : 0u);
+}
+
 void init_obj(GXTexObj* obj, const void* image, u16 width, u16 height, uint32_t fmt, GXTexWrapMode ws, GXTexWrapMode wt,
               GXBool mipmap) {
   std::memset(obj, 0, sizeof *obj);
@@ -638,7 +695,34 @@ void init_obj(GXTexObj* obj, const void* image, u16 width, u16 height, uint32_t 
 
 }  // namespace
 
+void fzgx::render::set_twist_road(bool enabled, const std::filesystem::path& asset_dir) {
+  // Keep the environment alive across live toggles for interpolation replays.
+  if (enabled && !weather && backend()) weather = create_weather_map(*backend());
+  if (enabled && (!twist_panorama || !twist_district) && backend() && !asset_dir.empty()) {
+    if (!twist_panorama) twist_panorama = load_twist_image(asset_dir / "twist-night.png");
+    if (!twist_district) twist_district = load_twist_image(asset_dir / "twist-district.png");
+    if (!twist_panorama) std::fprintf(stderr, "F-ZERO CX: no Twist Road panorama, keeping the GX sky.\n");
+    if (!twist_district) std::fprintf(stderr, "F-ZERO CX: no Twist Road district, keeping the GX street grid.\n");
+  } else if (twist_road == enabled) {
+    return;
+  }
+  twist_road = enabled;
+  update_twist_material();
+}
+
 extern "C" {
+
+int GXPortTwistRoadEnabled(void) { return twist_road; }
+
+void GXPortSetTwistMaterial(GXTexObj* obj, GXPortTwistMaterial material) {
+  GXPortSetCircuitMaterial(obj, static_cast<uint8_t>(material), 0);
+}
+
+void GXPortSetCircuitMaterial(GXTexObj* obj, u8 kind, u8 course) {
+  if (!obj) return;
+  tobj(obj)->twist_material = kind;
+  tobj(obj)->circuit = course;
+}
 
 void GXInitTexObj(GXTexObj* obj, const void* image_ptr, u16 width, u16 height, GXTexFmt format, GXTexWrapMode wrap_s,
                   GXTexWrapMode wrap_t, GXBool mipmap) {
@@ -665,7 +749,10 @@ void GXInitTexObjLOD(GXTexObj* obj, GXTexFilter min_filt, GXTexFilter mag_filt, 
   t->max_aniso = (uint8_t)max_aniso;
 }
 
-void GXInitTexObjData(GXTexObj* obj, const void* image_ptr) { tobj(obj)->image = image_ptr; }
+void GXInitTexObjData(GXTexObj* obj, const void* image_ptr) {
+  if (tobj(obj)->image != image_ptr) GXPortSetTwistMaterial(obj, GX_PORT_TWIST_NONE);
+  tobj(obj)->image = image_ptr;
+}
 
 void GXInitTexObjWrapMode(GXTexObj* obj, GXTexWrapMode s, GXTexWrapMode t) {
   tobj(obj)->wrap_s = (uint8_t)s;
@@ -698,6 +785,7 @@ void GXLoadTexObj(const GXTexObj* obj, GXTexMapID id) {
   g.texmap[id] = *tobj(obj);
   g.texmap_loaded[id] = true;
   update_texsize(id);
+  if (id == GX_TEXMAP1 && twist_road) update_twist_material();
 }
 
 void GXInitTlutObj(GXTlutObj* tlut_obj, const void* lut, GXTlutFmt fmt, u16 n_entries) {

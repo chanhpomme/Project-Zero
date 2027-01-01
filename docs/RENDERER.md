@@ -1614,12 +1614,37 @@ OpenGL is Apple's 4.1 core driver, itself a layer on Metal, so the plain 4.1 pat
 types Apple's `gl3.h` does not declare. The presenter thread works with SDL's Cocoa window when the context's updates
 after a window change do not wait for the main thread (`SDL_HINT_MAC_OPENGL_ASYNC_DISPATCH`, gl_device.cpp).
 
+**Common material programs.** On macOS, Vulkan also builds short versions of
+`gx.frag` with the specialization constant `kFragment`. The selection in
+`vk_pipelines.cpp` uses the packed TEV instructions, texture coordinates,
+indirect stages, swap tables and CX flags. The variants cover common surface
+layers, animated offsets, venue scenery, sprites and the cockpit. They share
+the normal fog and output stages. The 8-bit interpolation order matters even
+when both sources are colours multiplied together.
+
+The worker puts these pipelines after the clear slots in each sample mode.
+Each uses the original raster key. Learned lists still contain only raster
+keys. Unsupported programs, z textures, and draws whose specialization is
+still compiling use the full shader. When extending the matcher, check both
+the accepted and rejected states in `render_pipeline_list` and compare
+rendered frames at the same simulation tick.
+
+**Reflection uploads.** The Vulkan renderer can use the same vertex and
+index offsets for a surface and its second draw in the mirror pass. A
+`StreamSlice` expires whenever the upload ring is recycled, including
+mid-frame submissions. The reflection collector retains CPU data for
+that case. The lighting probe and road mirror keep separate scratch
+images so their different dimensions can coexist across frames.
+
 **Draws without discard.** Apple's GPUs sort out the hidden surfaces of a tile before they shade it, so that only the
 visible one costs time, but not for a shader that can drop pixels (`discard`), and `gx.frag` has the alpha test's. Most
 draws' alpha test keeps every pixel (`RasterState::alpha_test` false): on the Mac their pipelines are made with the
 specialization constant `kAlphaTest` false, which removes the discard. The pipeline key has a bit for it there (bit 18,
 `kKeepsAllPixels`); `pipeline_keys.inc` stays the other systems' and the worker makes each of its keys with and without
-the bit. The TEV inputs are chosen without arrays, as in OpenGL's `gx_linux.frag`. OpenGL on the Mac does the same with a second
+the bit. The Mac worker also prepares six additional no-discard states recorded
+on the way into a [Twist Road cockpit lap](TWIST_ROAD.md), skipping any already
+in the list. This keeps first-use shader compilation off the opening bend.
+The TEV inputs are chosen without arrays, as in OpenGL's `gx_linux.frag`. OpenGL on the Mac does the same with a second
 set of draw programs, compiled with `discard` defined as nothing (`fs_keeps_all_`, gl_draw.cpp). On Vulkan, together the start of a 30-machine
 Grand Prix (grand_prix.txt, headless, frames 5700-6390) went from 14.8 to 6.8 ms a frame at 2x and from 30.5 to 13.3 ms
 at 3x. The pictures are not bit-identical to the ones with the discard: at 2x some tens to some hundreds of pixels of

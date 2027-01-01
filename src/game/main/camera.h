@@ -323,6 +323,8 @@ s32 camera_is_chase_view(u8 view);
 bool camera_cockpit_active(void);
 f32 camera_cockpit_steer(void);
 f32 camera_cockpit_pitch(void);
+void camera_cockpit_projection(f32 out[2]);
+void camera_cockpit_eye(f32* lean, f32* surge);
 GXPortCockpitBoost camera_cockpit_boost(void);
 /* Non-zero in CAMERA_MODE_FIX. */
 s32 camera_is_fix_mode(void);

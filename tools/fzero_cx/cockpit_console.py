@@ -1,16 +1,32 @@
 """Fixed AX instruments, cowl and carbon-fibre fascia in the pilot's frame."""
 
 
+if __package__:
+    from .cockpit_deck import coaming, column
+else:
+    from cockpit_deck import coaming, column
+
+
 def _socket(m, mat, outside, opening, centre, trim):
     """Follow both contours so the countersunk fasteners have room at the corners."""
+    # A deep chamfered hood sits proud of the fascia. The upper and outer
+    # sides shade the glass, which remains at the readouts' original depth.
+    _, cy = centre
+    side = trim == mat.CARBON
     previous = None
     for t, height, finish in (
-        (0, -3, mat.RUBBER), (.035, 5, mat.RUBBER), (.095, 8, mat.SHELL),
-        (.14, 9.5, mat.TITANIUM), (.20, 10, trim), (.65, 10.3, trim),
-        (.73, 10.8, mat.TITANIUM), (.79, 10.8, mat.ALLOY),
-        (.90, 9, mat.SHELL), (.94, 8.3, mat.RECESS), (1, 8, mat.RUBBER),
+        (-.32, -4, mat.RUBBER), (-.27, 1, mat.RUBBER), (-.16, 3, mat.RECESS),
+        (.00, 13, mat.SHELL), (.055, 15, mat.TITANIUM), (.125, 16, mat.SHELL),
+        (.22, 16, trim), (.55, 16.4, trim), (.63, 17, mat.TITANIUM),
+        (.69, 17, mat.ALLOY), (.76, 16, mat.SHELL), (.86, 11, mat.RUBBER),
+        (.98, 8.5, mat.RECESS), (1, 8, mat.RUBBER),
     ):
-        ring = [m.vertex(x + t*(u-x), y + t*(v-y), height)
+        def relief(y):
+            thickness = (height-8) * (1 if side else .68)
+            shade = (cy-y) / (120 if side else 48)
+            return min(height, 8) + max(0, thickness) * (1.3+.64*shade)
+
+        ring = [m.vertex(x + t*(u-x), y + t*(v-y), relief(y))
                 for (x, y), (u, v) in zip(outside, opening)]
         if previous:
             m.band(finish, previous, ring, True)
@@ -20,47 +36,143 @@ def _socket(m, mat, outside, opening, centre, trim):
         m.tri(mat.GLASS, centre, previous[i-1], vertex)
 
 
-def _cowl(m, mat):
-    # Each cross section runs from the windscreen seal over the lip and down
-    # into the footwell. The outboard end continues beyond an ultrawide view.
-    # x, top silhouette, drop of the chamfer at the outer shoulder
-    sections = [
-        (-1550, 966, 22), (-240, 864, 29),
-        (-125, 816, 28), (-48, 775, 26), (0, 751, 25), (33, 737, 17),
-        (57, 732, 6), (72, 729, 0), (150, 718, 0), (231, 706, 0),
-        (290, 698, 0), (365, 689, 0), (426, 682, 0), (458, 678, 0),
-        (470, 659, 0), (482, 636, 0), (503, 620, 0), (521, 612, 0),
-        (543, 607, 0), (570, 604, 0), (598, 601, 0), (608, 598, 0),
-        (640, 579, 0), (647, 576, 0), (655, 575, 0), (750, 575, 0),
-    ]
-    # Build the two steel mouldings into the shoulder. The inner cowl has a
-    # continuous dark rolled edge behind the speedometer instead of the vents.
-    profile = [
-        (0, -13, mat.RUBBER), (2, -8, mat.SHELL), (4, -4, mat.TITANIUM),
-        (6, -2, mat.ALLOY), (8, -1.5, mat.TITANIUM), (10, -1, mat.RUBBER),
-        (11, 0, mat.ALLOY), (13, .2, mat.ALLOY), (15, 0, mat.TITANIUM),
-        (19, -.3, mat.SHELL), (30, .2, mat.SHELL), (43, 0, mat.SHELL),
-        (46, .3, mat.TITANIUM), (48, .7, mat.ALLOY), (50, 0, mat.TITANIUM),
-        (53, -.6, mat.SHELL), (55, 0, mat.TITANIUM), (57, .6, mat.ALLOY),
-        (59, 0, mat.TITANIUM), (64, -.6, mat.CARBON), (95, -1, mat.CARBON),
-        (170, -2, mat.CARBON), (245, -1, mat.CARBON),
-        (417, 1, mat.CARBON), (655, -10, mat.CARBON),
-    ]
+def _sill_vertex(m, mat, run, drop, height):
+    """Sweep the shoulder back along the hull. Run and drop follow the trim."""
+    # A quadratic fillet takes the edge from the fascia's slope to the straight
+    # side rail. Keep the two sides close to parallel in eye space as they
+    # approach the seat. The lower wall rakes back beside the instrument bezel.
+    bend = min(run, 76)
+    top = 732 + .14*bend + .55*bend*bend/152 + .69*(run-bend)
+    x = 57 - run - .46*max(0, drop-59)
+    y = top + drop*(1 + .0013*run)
+    d = mat.dash(x, y)
+    # Inverse distance is linear along the side of the hull. The shoulder
+    # shares the dashboard's depth and the last station extends past the lower frame even on a hard lean.
+    depth = 1/(1/d + .0000019*run)
+    return m.vertex(x, y, d-depth+height)
+
+
+def _side_vent(m, mat):
+    """Inset a louvred duct below the grab rail, following the sidewall."""
+    def vertex(run, drop, height):
+        return _sill_vertex(m, mat, run, drop, height)
+
+    # Roll the lip back into the opening. The black throat follows the
+    # curved wall in short spans to keep its corners below the slats.
     previous = None
-    for x, top, drop in sections:
+    for inset, z, finish in ((0,-7,mat.RUBBER), (1,-2,mat.SHELL),
+                             (3,0,mat.TITANIUM), (4,.5,mat.ALLOY),
+                             (5,.5,mat.SHELL), (8,-3,mat.RUBBER)):
+        l, r = 43+inset, 196-inset
+        a, b = 91+inset, 136-inset
+        k = 10-.7*inset
+        rim = [vertex(u,v,z) for u,v in (
+            (l,a+k), (l+k,a), (82,a), (121,a), (160,a), (r-k,a), (r,a+k),
+            (r,b-k), (r-k,b), (160,b), (121,b), (82,b), (l+k,b), (l,b-k))]
+        if previous:
+            m.band(finish, previous, rim, True)
+        previous = rim
+    m.band(mat.RECESS, rim[:7], rim[13:6:-1])
+    for i in range(7):
+        u = 57+i*18
+        previous = None
+        for offset, z, finish in ((0,-3.6,mat.RECESS), (2,1.4,mat.SHELL),
+                                  (4,2,mat.TITANIUM), (9,0,mat.SHELL), (11,-3.6,mat.RUBBER)):
+            rib = [vertex(u+offset,99,z), vertex(u+offset+6,128,z)]
+            if previous:
+                m.band(finish, previous, rib)
+            previous = rib
+
+
+def _sill(m, mat, root, profile):
+    # The window seal, upper ridge, recessed channel and inner return
+    # each start on the same vertices as the front instrument panel.
+    # A thin mounting flange separates the carbon wall from the instrument
+    # pod. Fade the bevel into the underside of the rolled lip.
+    joint = [(2, 1, mat.TITANIUM), (4, -1, mat.SHELL), (6, -6, mat.RUBBER),
+             (11, -6, mat.RECESS), (14, -3, mat.TITANIUM), (17, -2, mat.SHELL)]
+    wall = [(r, 0, mat.CARBON) for r in (24, 38, 56, 76, 105, 142, 183, 230, 288, 354, 430, 522, 676, 880, 1160)]
+    lip = []
+    previous = root
+    for run, relief, material in joint + wall:
+        t = min(1, run/76)
+        t = t*t*(3-2*t)
+        ring = []
+        for i, (drop, height, _, dy, z, finish) in enumerate(profile):
+            if drop >= 73:
+                height += relief
+                if drop > 73:
+                    finish = material
+            ring.append(_sill_vertex(m, mat, run, drop+t*(dy-drop), height+t*(z-height)))
+            if i:
+                m.band(finish, previous[i-1:i+1], ring[-2:])
+        previous = ring
+        lip.append((run, ring[0]))
+    _side_vent(m, mat)
+    return lip
+
+
+def _cowl(m, mat):
+    # The forward cowl ends at the outboard corners of the instruments.
+    sections = [
+        (57, 732), (72, 729), (150, 718), (231, 706),
+        (290, 698), (365, 689), (426, 682), (458, 678),
+        (470, 659), (482, 636), (503, 620), (521, 612),
+        (543, 607), (570, 604), (598, 601), (608, 598),
+        (640, 579), (647, 576), (655, 575), (750, 575),
+    ]
+    # Each moulding has a front and side profile (drop, relief, finish).
+    # Sharing the shoulder vertices keeps the rounded corner closed on lean.
+    profile = [
+        (0, -13, mat.RUBBER,       0, -10, mat.RUBBER),
+        (2, -8, mat.SHELL,         2, -3, mat.SHELL),
+        (4, -4, mat.TITANIUM,      4, 1, mat.TITANIUM),
+        (6, -2, mat.ALLOY,         6, 3, mat.ALLOY),
+        (8, -1.5, mat.TITANIUM,    8, 4, mat.TITANIUM),
+        (10, -1, mat.RUBBER,      10, 4.5, mat.RUBBER),
+        (11, 0, mat.ALLOY,        11, 4.5, mat.ALLOY),
+        (13, .2, mat.ALLOY,       13, 4, mat.ALLOY),
+        (15, 0, mat.TITANIUM,     15, 2, mat.TITANIUM),
+        (19, -.3, mat.SHELL,      19, -2, mat.SHELL),
+        (30, .2, mat.SHELL,       30, -2, mat.CARBON),
+        (43, 0, mat.SHELL,        39, -2, mat.RECESS),
+        (46, .3, mat.TITANIUM,    43, 2, mat.TITANIUM),
+        (48, .7, mat.ALLOY,       45, 4, mat.ALLOY),
+        (50, 0, mat.TITANIUM,     47, 5, mat.TITANIUM),
+        (53, -.6, mat.SHELL,      51, 5, mat.SHELL),
+        (55, 0, mat.TITANIUM,     53, 4, mat.TITANIUM),
+        (57, .6, mat.ALLOY,       55, 2, mat.ALLOY),
+        (59, 0, mat.TITANIUM,     57, 0, mat.TITANIUM),
+        (62, -.6, mat.CARBON,     61, -6, mat.SHELL),
+        (65, -1, mat.CARBON,      64, -10, mat.RECESS),
+        (68, -1, mat.CARBON,      68, -10, mat.RUBBER),
+        (73, -1, mat.CARBON,      73, -6, mat.TITANIUM),
+        (87, -1, mat.CARBON,      87, -6, mat.CARBON),
+        (140, -2, mat.CARBON,    140, -6, mat.CARBON),
+        (230, -1, mat.CARBON,    210, -5, mat.CARBON),
+        (370, -4, mat.CARBON,    370, -2, mat.CARBON),
+    ]
+    lip = []
+    previous = None
+    for x, top in sections:
         # Recess the centre pan below the steering column and the side panels.
         inset = min(1, max(0, (x-426)/70))
         ring = []
-        for dy, z, _ in profile:
-            shoulder = min(1, max(0, (dy-6)/5))
+        for dy, z, *_ in profile:
             depth = z - inset * min(26, max(0, (dy-10)*.22))
-            ring.append(m.vertex(x, top+dy+shoulder*drop, depth))
+            rake = max(0, (110-x)/53)*.46*max(0, dy-59)
+            y = top+dy if dy < 370 else 1102
+            ring.append(m.vertex(x-rake, y, depth))
         if previous:
-            for i, (_, _, finish) in enumerate(profile[1:]):
+            for i, (_, _, finish, *_) in enumerate(profile[1:]):
                 if x > 458:
                     finish = mat.TITANIUM if i <= 2 else mat.SHELL if i <= 8 else mat.RECESS
                 m.band(finish, previous[i:i+2], ring[i:i+2])
+        else:
+            lip = list(reversed(_sill(m, mat, ring, profile)))
+        lip.append((57-x, ring[0]))
         previous = ring
+    coaming(m, mat, lip)
 
 
 def _energy_meter(m, mat):
@@ -131,7 +243,7 @@ def _wing(m, mat):
                (382,812), (345,943), (332,955), (79,986), (57,964)]
     _socket(m, mat, outside, opening, (223,889), mat.CARBON)
     for x, y, radius in [(46,974,9), (92,840,8), (385,791,8)]:
-        m.bolt(x, y, radius, 10.4, .88, segments=8)
+        m.bolt(x, y, radius, 8 + 8.2*(1.3+.64*(889-y)/120), .88, segments=8)
     m.bolt(283, 991, 10, 1.8, .88, segments=8)
     # Deep bevel on the lower knee pad tapers towards the inboard edge of the
     # LCD. Extend the lower return beyond the camera even under a steering lean.
@@ -158,6 +270,7 @@ def console(m, materials):
         _outlets(m, materials)
         _wing(m, materials)
     m.mirror = False
+    column(m, materials)
     outside = [(611,610), (640,583), (650,579), (850,579), (860,583),
                (889,610), (864,637), (858,640), (642,640), (636,637)]
     opening = [(627,610), (649,590), (652,589), (848,589), (851,590),

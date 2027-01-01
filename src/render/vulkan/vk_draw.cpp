@@ -497,14 +497,19 @@ void VulkanBackend::draw(const DrawCall& dc) {
   const VkDeviceSize ibytes = st ? 0 : (VkDeviceSize)dc.index_count * 4;
   const VkDeviceSize ualign = std::max<VkDeviceSize>(props_.limits.minUniformBufferOffsetAlignment, 16);
   VkDeviceSize vo = ~0ull, io = ~0ull;
+  bool reuse = false;
   // The rings are mapped device memory (write-combined, often across the PCIe bus): only ever write them,
   // a read (even a read-modify-write of one float) stalls for the bus round trip.
   for (int attempt = 0; attempt < 2; attempt++) {
     Frame& f = fr();
     const VkDeviceSize vhead = f.vring.head, uhead = f.uring.head;
+    reuse = !st && dc.stream && dc.stream->generation == stream_generation_;
     if (st) {
       vo = (VkDeviceSize)dc.buf_first_vertex * sizeof(GpuVertex);
       io = (VkDeviceSize)dc.buf_first_index * 4;
+    } else if (reuse) {
+      vo = dc.stream->vertices;
+      io = dc.stream->indices;
     } else {
       vo = ring_alloc(f.vring, vbytes, sizeof(GpuVertex));  // vertices are addressed by index (vertexOffset)
       io = vo == ~0ull ? ~0ull : ring_alloc(f.vring, ibytes, 4);
@@ -560,17 +565,25 @@ void VulkanBackend::draw(const DrawCall& dc) {
     end_frame(false);  // rings full: submit what we have and continue in the other frame context
   }
   Frame& f = fr();
-  if (!st) {
+  if (!st && !reuse) {
     std::memcpy(f.vring.map + vo, dc.vertices, vbytes);
     std::memcpy(f.vring.map + io, dc.indices, ibytes);
+    if (dc.stream) *dc.stream = {stream_generation_, vo, io};
   }
 
   begin_rendering();
   VkCommandBuffer c = f.cmd;
   const uint32_t key = pipeline_key(dc.rs);
-  if (key != last_pipeline_key_ || !last_pipeline_) {
-    last_pipeline_ = gx_pipeline(key);
-    last_pipeline_key_ = key;
+  uint32_t slot = key;
+#ifdef __APPLE__
+  // The general shader also works during startup, on a failed specialization,
+  // and in development runs that disable pipeline prebuilding.
+  const uint32_t candidate = draw_slot(key, *dc.vu, *dc.pu);
+  if (candidate != key && pipe_table_[candidate].load(std::memory_order_acquire)) slot = candidate;
+#endif
+  if (slot != last_pipeline_key_ || !last_pipeline_) {
+    last_pipeline_ = gx_pipeline(slot);
+    last_pipeline_key_ = slot;
   }
   const VkPipeline p = last_pipeline_;
   if (!p) return;
@@ -690,7 +703,8 @@ void VulkanBackend::clear_efb(const Rect& r, bool color, bool alpha, bool depth,
   if (!mask) return;
   efb_gen_++;
   // the shadow pass (vk_shadowpass.cpp): its target is cleared now, the EFB when the pass ends
-  if (pass_on_) pass_clears_.push_back({r, color, alpha, depth, {rgba[0], rgba[1], rgba[2], rgba[3]}, z24});
+  if (pass_on_ && pass_which_ != kReflectionTarget)
+    pass_clears_.push_back({r, color, alpha, depth, {rgba[0], rgba[1], rgba[2], rgba[3]}, z24});
   const int x0 = std::min(std::clamp(r.x, 0, (int)kEfbW) * tsx(), (int)efb_color_.w);
   const int y0 = std::min(std::clamp(r.y, 0, (int)kEfbH) * tsy(), (int)efb_color_.h);
   const int x1 = std::min(std::clamp(r.x + r.w, 0, (int)kEfbW) * tsx(), (int)efb_color_.w);
@@ -757,7 +771,8 @@ void VulkanBackend::run_copy(Image& dst, const EfbCopy& c) {
   pc.src[0] = c.src.x * sx, pc.src[1] = c.src.y * s, pc.src[2] = c.src.w * sx, pc.src[3] = c.src.h * s;
   pc.inv[0] = 1.0f / (float)efb_color_.w, pc.inv[1] = 1.0f / (float)efb_color_.h, pc.inv[2] = s;
   pc.info[2] = (uint32_t)isx;  // (vf[3] is the copy triangle's depth in copy.vert)
-  pc.inv[3] = c.gamma == GX_GM_1_7 ? 1.7f : (c.gamma == GX_GM_2_2 ? 2.2f : 1.0f);
+  const float gamma = c.gamma == GX_GM_1_7 ? 1.7f : (c.gamma == GX_GM_2_2 ? 2.2f : 1.0f);
+  pc.inv[3] = c.reflection_near > 0 ? c.reflection_near : gamma;
   const float above = (c.vfilter[0] + c.vfilter[1]) / 64.0f, mid = (c.vfilter[2] + c.vfilter[3] + c.vfilter[4]) / 64.0f,
               below = (c.vfilter[5] + c.vfilter[6]) / 64.0f;
   pc.vf[0] = above, pc.vf[1] = mid, pc.vf[2] = below;
@@ -765,7 +780,8 @@ void VulkanBackend::run_copy(Image& dst, const EfbCopy& c) {
   pc.info[0] = c.format;
   // (bits 5 and 6: the console colours of 0.4.0, copy.frag)
   pc.info[1] = (c.depth ? 1u : 0u) | (c.intensity ? 2u : 0u) | (c.efb_alpha ? 0u : 4u) | (c.half ? 8u : 0u) |
-               (filter ? 16u : 0u) | (c.six_bit ? 32u : 0u) | (c.dither ? 64u : 0u);
+               (filter ? 16u : 0u) | (c.six_bit ? 32u : 0u) | (c.dither ? 64u : 0u) |
+               (c.twist_lighting ? 128u : 0u) | (c.reflection_near > 0 ? 256u : 0u) | (c.cockpit_light ? 512u : 0u);
   vkCmdPushConstants(cb, copy_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
   vkCmdDraw(cb, 3, 1, 0, 0);
   vkCmdEndRendering(cb);
@@ -777,13 +793,17 @@ void VulkanBackend::run_copy(Image& dst, const EfbCopy& c) {
 
 TexId VulkanBackend::copy_to_texture(const EfbCopy& c, int& out_w, int& out_h, TexId reuse) {
   const int nw = std::max(1, c.half ? c.src.w / 2 : c.src.w), nh = std::max(1, c.half ? c.src.h / 2 : c.src.h);
-  const uint32_t w = (uint32_t)(nw * tsx()), h = (uint32_t)(nh * tsy());
+  const uint32_t w = c.cockpit_light ? kCockpitLightWidth : nw * tsx();
+  const uint32_t h = c.cockpit_light ? kCockpitLightHeight : nh * tsy();
   // the shadow pass (vk_shadowpass.cpp): a mipmap copy (the game's 2x2 box-filtered copy) gets all its detail levels,
   // made from the copy, so that the bigger shadow texture does not flicker where it is drawn small
   uint32_t levels = 1;
-  if (pass_on_ && c.half)
+  // Reflection samples also need a filtered footprint on the loop.
+  if (c.cockpit_light || (pass_on_ && (c.half || c.reflection_near > 0)))
     while ((std::max(w, h) >> levels) > 0) levels++;
-  Image* level0 = levels > 1 ? &pass_targets_[pass_which_].scratch : nullptr;
+  // Both captures can run in one view. Sharing their temporary would destroy
+  // and reallocate two images every frame on circuits with a driver probe.
+  Image* level0 = levels > 1 ? (c.cockpit_light ? &cabin_scratch_ : &pass_targets_[pass_which_].scratch) : nullptr;
   if (level0 && (!level0->img || level0->w != w || level0->h != h)) {
     destroy_later(*level0);
     // (sampled: run_copy leaves its destination readable by shaders)
@@ -839,9 +859,8 @@ void VulkanBackend::copy_to_display(const EfbCopy& c, const void* xfb) {
   // once a frame (game thread): the pipeline worker's log line when it has finished; a lost device stops it
   if (!pipe_reported_) report_pipelines();
   if (reported_device_lost_ && pipe_worker_running_) stop_pipeline_worker();
-  // the shadow pass draws single-sampled: with edge smoothing on and a higher shadow quality, the worker also makes
-  // sample mode 0's pipelines (asked as soon as both are set; before the next race's shadows are drawn)
-  ask_mode0_for_shadows();
+  // Prepare single-sampled reflection and shadow passes before the first race.
+  ask_mode0_for_passes();
   const uint32_t w = (uint32_t)std::max(1, c.src.w) * scale_x_;
   const uint32_t h = (uint32_t)std::max(1, (int)std::lround(c.src.h * c.yscale)) * scale_y_;
   auto it = displays_.find(xfb);

@@ -143,6 +143,12 @@ int tev_alpha_input(uint sel, ivec4 r[4], ivec4 texc, ivec4 rasc, int ka) {
 }
 
 #include "cx_material.glsl"
+#include "cx_sky.glsl"
+#include "cx_road.glsl"
+#include "cx_city.glsl"
+#include "cx_twist.glsl"
+#include "cx_venues.glsl"
+#include "cx_circuits.glsl"
 
 ivec4 tev(out ivec4 last_tex) {
   ivec4 r[4] = ivec4[4](pu.regs[0], pu.regs[1], pu.regs[2], pu.regs[3]);
@@ -288,8 +294,11 @@ void main() {
   uint flags = uint(pu.efb.z);
   if ((flags & 1u) != 0u)
     outc = cx_material(flags);
-  else
+  else {
     outc = tev(last_tex);
+    outc.rgb = cx_twist(outc.rgb, pu.stage[0].z);
+    outc = cx_atmosphere(outc, pu.stage[0].z);
+  }
   if (v_charge.w > 0.0) outc.rgb = cx_recharge(outc.rgb);
 
   // alpha test

@@ -73,6 +73,7 @@ struct BlueFalconOptions {
 };
 void set_blue_falcon_options(BlueFalconOptions options);
 void set_energy_recharge(bool sweep, bool rings);
+void set_twist_road(bool enabled, const std::filesystem::path& asset_dir = {});
 void set_cockpit_view(bool enabled, const std::filesystem::path& path, bool boost);
 bool is_initialized();
 

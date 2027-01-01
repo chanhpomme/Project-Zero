@@ -116,7 +116,7 @@ void main() {
   if (vu.counts.z == 2u && in_t23.w > 0.5) vpos.xy += in_t01.xy;
   vec3 n = nrm_xform(prow, in_nrm);
   n = dot(n, n) > 0.0 ? normalize(n) : n;
-  v_charge = vec4(0.0);
+  v_charge = vec4(vpos, 0.0);  // Ordinary GX draws share the varying with CX course materials.
   if (vu.counts.w != 0u) {
     // The local positive Z axis points aft. Keep the wave in machine space as it banks.
     float front = -2.25 + 5.8 * float(vu.counts.w & 255u) / 36.0;
@@ -212,5 +212,13 @@ void main() {
       tc = vec3(c.r, c.g, 1.0);
     }
     v_tc[i] = tc;
+  }
+  // CX courses use spare texgens for their surface frame. The transpose
+  // removes camera rotation without adding another matrix to the GX block.
+  if (vu.counts.z == 4u && ntex <= 4u) {
+    v_tc[4] = n;
+    v_tc[5] = in_nrm;
+    v_tc[6] = mat3(vu.posmtx[prow].xyz, vu.posmtx[prow + 1u].xyz, vu.posmtx[prow + 2u].xyz) * vpos;
+    v_tc[7] = in_pos;
   }
 }

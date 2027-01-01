@@ -23,6 +23,8 @@ struct TexObj {
   float min_lod, max_lod, lod_bias;
   uint8_t wrap_s, wrap_t, mipmap, min_filter, mag_filter, bias_clamp, edge_lod, max_aniso;
   uint8_t is_ci;
+  uint8_t twist_material;  // GXPortTwistMaterial, cleared by GXInitTexObj
+  uint8_t circuit;         // Race archive ID, including on deferred venue draws
 };
 static_assert(sizeof(TexObj) <= sizeof(GXTexObj), "TexObj must fit into GXTexObj");
 constexpr uint32_t kTexObjMagic = 0x54584F42;  // "TXOB"
@@ -127,6 +129,7 @@ struct State {
   uint32_t clear_z = 0xFFFFFF;
   bool copy_aa = false;
   bool copy_vf = false;
+  bool twist_lighting = false;  // A CX track surface was submitted since the last display copy.
   uint8_t copy_vfilter[7] = {0, 0, 21, 22, 21, 0, 0};
   uint8_t copy_gamma = GX_GM_1_0;
   uint8_t copy_clamp = GX_CLAMP_TOP | GX_CLAMP_BOTTOM;
@@ -193,7 +196,12 @@ class StageScope {
 // Flushes the pending batch of draws (call before every state change that affects drawing).
 void flush();
 void submit_draw(Backend* be, DrawCall& dc);
+void draw_with_reflections(Backend& be, const DrawCall& dc, bool replay);
+void reflection_view(Backend* be, GXPortTwistPhase phase, bool replay);
+void release_reflections(Backend* be);
 void release_blue_falcon();
+TexId create_weather_map(Backend& be);
+TexId load_twist_image(const std::filesystem::path& path);
 void draw_cockpit_model(const GXPortCockpit& panel, VertexUniforms& vu);
 inline void vu_changed() { flush(); g.vu_version++; }
 inline void pu_changed() { flush(); g.pu_version++; }

@@ -1804,6 +1804,12 @@ int main(int argc, char** argv) {
   }
   // Load only after Start game has chosen the final graphics backend. All disc files stay untouched.
   fzgx::app::ui::apply_cx_options(ps.run);
+  // A virtual-time run can reach a reflected attract race long before a
+  // cold driver has built both the MSAA and single-sample pipelines. Do
+  // that deterministic wait during setup, before starting the game clock.
+  // Live play draws without the mirror until the worker finishes.
+  if (opt.virtual_time && ps.run.twist_road && !fzgx::render::wait_pipelines_ready(60000))
+    std::fprintf(stderr, "F-ZERO CX: course pipelines still compiling after one minute of setup.\n");
   if (ps.run.blue_falcon_2026 && !fzgx::render::load_blue_falcon(fzgx::cx_asset_dir() / "blue-falcon.cx"))
     std::fprintf(stderr, "F-ZERO CX: could not load blue-falcon.cx, using the original Blue Falcon.\n");
   fzgx::app::diag::set_graphics_api(api.how());  // the log's header, problem and crash reports

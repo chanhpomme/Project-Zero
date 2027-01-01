@@ -47,10 +47,29 @@ vec4 color_at(vec2 px) {
   return c;
 }
 
+#include "cx_lens.glsl"
+
 void main() {
   vec2 px = pc.src.xy + v_uv * pc.src.zw;
   uint fmt = pc.info.x, flags = pc.info.y;
   float s = pc.inv.z, sx = float(pc.info.z);
+  if ((flags & 512u) != 0u) {
+    o_color = cx_cockpit_capture(px);
+    return;
+  }
+  // Mirror texture. Encode inverse view depth with extra precision at the
+  // rail distances. The far clip is effectively infinity at this scale.
+  if ((flags & 256u) != 0u) {
+    vec2 uv = px * pc.inv.xy;
+    float invDepth = (1.0 - texture(efb_depth, uv).r) / pc.inv.w;
+    // GX clips emissive cores to display white. Reserve two extra stops
+    // for the brightest texels before filtering the radiance on the deck.
+    vec3 c = texture(efb_color, uv).rgb;
+    float peak = max(c.r, max(c.b, c.g));
+    c *= sqrt(0.25 + 0.75 * smoothstep(0.68, 1.0, peak));
+    o_color = vec4(c, sqrt(clamp(4.0 * invDepth, 0.0, 1.0)));
+    return;
+  }
   if ((flags & 1u) != 0u) {  // depth source: the 24-bit value split into bytes
     float z = texture(efb_depth, px * pc.inv.xy).r;
     uint z24 = min(uint(clamp(z, 0.0, 1.0) * 16777215.0 + 0.5), 16777215u);
@@ -75,6 +94,7 @@ void main() {
   } else {
     c = color_at(px);
   }
+  if ((flags & 128u) != 0u) c.rgb = cx_lens(px, c.rgb);
   if (pc.inv.w != 1.0) c.rgb = pow(c.rgb, vec3(1.0 / pc.inv.w));
   float y = clamp(dot(c.rgb, vec3(0.257, 0.504, 0.098)) + 16.0 / 255.0, 0.0, 1.0);
   bool inten = (flags & 2u) != 0u;

@@ -880,7 +880,8 @@ void GlBackend::clear_efb(const Rect& r, bool color, bool alpha, bool depth, con
   flush_batch();
   efb_gen_++;
   // the shadow pass (begin_pass): its target is cleared now, the EFB when the pass ends
-  if (pass_on_) pass_clears_.push_back({r, color, alpha, depth, {rgba[0], rgba[1], rgba[2], rgba[3]}, z24});
+  if (pass_on_ && pass_which_ != kReflectionTarget)
+    pass_clears_.push_back({r, color, alpha, depth, {rgba[0], rgba[1], rgba[2], rgba[3]}, z24});
   const int x0 = std::min(std::clamp(r.x, 0, kEfbW) * tsx(), efb_color_.w);
   const int y0 = std::min(std::clamp(r.y, 0, kEfbH) * tsy(), efb_color_.h);
   const int x1 = std::min(std::clamp(r.x + r.w, 0, kEfbW) * tsx(), efb_color_.w);
@@ -919,8 +920,9 @@ void GlBackend::run_copy(Tex& dst, const EfbCopy& c) {
   use_program(copy_prog_);
   const float sx = (float)isx, s = (float)isy;
   const float src[4] = {c.src.x * sx, c.src.y * s, c.src.w * sx, c.src.h * s};
+  const float gamma = c.gamma == GX_GM_1_7 ? 1.7f : (c.gamma == GX_GM_2_2 ? 2.2f : 1.0f);
   const float inv[4] = {1.0f / (float)efb_color_.w, 1.0f / (float)efb_color_.h, s,
-                        c.gamma == GX_GM_1_7 ? 1.7f : (c.gamma == GX_GM_2_2 ? 2.2f : 1.0f)};
+                        c.reflection_near > 0 ? c.reflection_near : gamma};
   const float above = (c.vfilter[0] + c.vfilter[1]) / 64.0f, mid = (c.vfilter[2] + c.vfilter[3] + c.vfilter[4]) / 64.0f,
               below = (c.vfilter[5] + c.vfilter[6]) / 64.0f;
   const float vf[4] = {above, mid, below, 0.0f};
@@ -928,7 +930,9 @@ void GlBackend::run_copy(Tex& dst, const EfbCopy& c) {
   // (bits 5 and 6: the console colours of 0.4.0, copy.frag)
   const GLuint info[4] = {c.format,
                           (c.depth ? 1u : 0u) | (c.intensity ? 2u : 0u) | (c.efb_alpha ? 0u : 4u) | (c.half ? 8u : 0u) |
-                              (filter ? 16u : 0u) | (c.six_bit ? 32u : 0u) | (c.dither ? 64u : 0u),
+                              (filter ? 16u : 0u) | (c.six_bit ? 32u : 0u) | (c.dither ? 64u : 0u) |
+                              (c.twist_lighting ? 128u : 0u) | (c.reflection_near > 0 ? 256u : 0u) |
+                              (c.cockpit_light ? 512u : 0u),
                           (GLuint)isx, 0u};
   glProgramUniform4fv(copy_prog_, copy_loc_[0], 1, src);
   glProgramUniform4fv(copy_prog_, copy_loc_[1], 1, inv);
@@ -945,11 +949,13 @@ TexId GlBackend::copy_to_texture(const EfbCopy& c, int& out_w, int& out_h, TexId
   if (!scope.ok()) return 0;
   flush_batch();
   const int nw = std::max(1, c.half ? c.src.w / 2 : c.src.w), nh = std::max(1, c.half ? c.src.h / 2 : c.src.h);
-  const int w = nw * tsx(), h = nh * tsy();
+  const int w = c.cockpit_light ? kCockpitLightWidth : nw * tsx();
+  const int h = c.cockpit_light ? kCockpitLightHeight : nh * tsy();
   // the shadow pass: a mipmap copy (the game's 2x2 box-filtered copy) gets all its detail levels, made from the copy
   // (pass_mipmaps), so that the bigger shadow texture does not flicker where it is drawn small
   int levels = 1;
-  if (pass_on_ && c.half)
+  // Reflection samples also need a filtered footprint on the loop.
+  if (c.cockpit_light || (pass_on_ && (c.half || c.reflection_near > 0)))
     while ((std::max(w, h) >> levels) > 0) levels++;
   if (reuse && reuse <= textures_.size()) {
     // the copy the game makes again: overwrite the old picture in place (GL orders it after the draws before it)
@@ -1056,15 +1062,16 @@ void GlBackend::free_pass_target(int which) {
   free_tex(t.depth);
 }
 
-bool GlBackend::begin_pass(int mult, const Rect& r) {
+bool GlBackend::begin_pass(int mult, const Rect& r, PassKind kind) {
   if (pass_on_ || mult < 2 || r.x < 0 || r.y < 0 || r.w <= 0 || r.h <= 0 || !efb_color_.id) return false;
   const Scope scope(this);
   if (!scope.ok()) return false;
-  const int sx = scale_x_ * mult, sy = scale_y_ * mult;
+  const bool reflection = kind == PassKind::Reflection;
+  const int sx = reflection ? mult : scale_x_ * mult, sy = reflection ? mult : scale_y_ * mult;
   const int w = (r.x + r.w) * sx, h = (r.y + r.h) * sy;
   if (w > max_texture_size_ || h > max_texture_size_) return false;
   flush_batch();  // (the batch's draws go to the EFB)
-  const int which = replay_ ? 1 : 0;
+  const int which = reflection ? kReflectionTarget : (replay_ ? 1 : 0);
   PassTarget& t = pass_targets_[which];
   const bool fresh = !t.color.id || t.color.w != w || t.color.h != h;
   if (fresh) {
@@ -1147,9 +1154,9 @@ void GlBackend::pass_mipmaps(const Tex& t) {
 // pass's textures, or the EFB's while a pass was on - is deleted (each is in exactly one place), with the main
 // context's framebuffer objects of the pass (the other context's go with it).
 void GlBackend::destroy_pass_targets() {
-  for (int which = 0; which < 2; which++) {
-    free_tex(pass_targets_[which].color);
-    free_tex(pass_targets_[which].depth);
+  for (PassTarget& target : pass_targets_) {
+    free_tex(target.color);
+    free_tex(target.depth);
   }
   free_ms(pass_ms_);
   for (GLuint& f : pass_fbo_[0])

@@ -574,6 +574,21 @@ void flush() {
   dc.pu = &g.pu;
   dc.pu_version = g.pu_version;
   resolve_textures(dc, used_texture_maps());
+  // Both Mute City domes end in an open, 16-sided ring. A steep bank
+  // exposes the hole above the aurora. Close the last strip at one apex
+  // before recording the draw, so the city, mirror and replay agree.
+  // Only modify the decoded batch when the replacement panorama is bound.
+  const uint32_t order = dc.pu->stage[0][2];
+  if ((order & 255u) == 0x10u && ((order >> 25) & 31u) == GX_PORT_TWIST_SKY &&
+      (order & (1u << 31)) && dc.tex[7]) {
+    for (uint32_t i = 0; i < dc.vertex_count; ++i) {
+      auto& p = b.verts.data()[i].pos;
+      if (p[1] > 26000.f) {
+        p[0] = p[2] = 0.f;
+        p[1] = 26494.16f;
+      }
+    }
+  }
   submit_draw(be, dc);
   b.verts.clear();
   b.idx.clear();
@@ -600,7 +615,7 @@ void submit_draw(Backend* be, DrawCall& dc) {
   if (dc.scissor.w > 0 && dc.scissor.h > 0 && dc.viewport[2] != 0.0f && dc.viewport[3] != 0.0f) {
     const bool traced = draw_trace().on && frame_number() >= draw_trace().first && frame_number() <= draw_trace().last;
     if (traced) trace_draw_before(dc);
-    be->draw(dc);
+    draw_with_reflections(*be, dc, false);
     if (traced) trace_draw_after(be);
     if (interp::g_recording) interp::record_draw(dc);  // frame interpolation (docs/FRAMERATE.md)
   }

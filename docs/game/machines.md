@@ -90,15 +90,19 @@ Up enter the cockpit. The usual camera assignments still apply if the player rem
 
 The option uses the AX-style Blue Falcon interior for every machine. The exterior model choice stays independent.
 The installed `cockpit.cx` supplies the windscreen, instrument panel and steering assembly.
+The dashboard corners turn back along the seat into two tapered rails about 81 cm apart.
+A vented top deck runs from these rails to the painted canopy rim. The rim follows the selected
+Blue Falcon colour. The three displays sit inside raised bezels, with a fixed bearing and flexible
+boot behind the steering wheel.
 The windscreen follows the shallow arch and two side folds of the Blue Falcon's exterior glass.
 The roof frame sits above the driver's forward view.
 Without that file, the camera cycle stays unchanged. Story, split screen, cinematic cameras and replays keep
 the original views. The cockpit selection lasts through rescues and retries within the race.
 
-**F-ZERO CX → Camera → Boost effects** controls the cockpit lighting, speed streaks and extra
+**F-ZERO CX → Camera → Boost effects** controls the boost pulse, speed streaks and extra
 field of view together. Each successful Y boost or dash plate sends a pulse from the wheel to
 the dashboard. The road widens by up to 5.5% over seven ticks and returns over eighteen ticks
-after boost ends. The instruments stay fixed. Turning the option off keeps GX's normal boost zoom.
+after boost ends. The instrument field of view stays fixed. Turning the option off keeps GX's normal boost zoom.
 
 - `main/camera.c` keeps a separate selection bit on the existing seat camera. GX sees its regular zoom
   index for effects, audio and memory card data. Camera transitions signal a cut to frame interpolation.
@@ -106,8 +110,11 @@ after boost ends. The instruments stay fixed. Turning the option off keeps GX's 
   The dashboard replaces the regular race HUD and portrait. Countdown, wrong-way and finish notices still
   use the game's message system.
 - The [cockpit GLB](../BUILDING.md#optional-f-zero-cx-model) has five draw batches. The renderer
-  blends the windscreen over the track first, keeping the instruments clear. The dashboard
-  stays fixed. The AX wheel rotates up to 21 degrees around the steering shaft.
+  depth-tests the windscreen behind the instruments, keeping the readouts clear. The dashboard
+  is fixed to the machine. The pilot leans up to 32 mm into turns and moves up to 14 mm
+  against the seat on acceleration or 10 mm forward under braking. Narrow displays limit
+  this travel to keep the readouts in view. The camera applies this motion only to the
+  interior. The AX wheel rotates up to 21 degrees around the steering shaft.
   Push the stick forward to move the wheel down and toward the dash. Pull back to bring it
   toward the driver. Pitch moves the wheel up to 20 mm fore and aft and tilts it up to 9 degrees.
   Both axes ease back to centre at the simulation rate. The machine receives the original input.
@@ -115,11 +122,22 @@ after boost ends. The instruments stay fixed. Turning the option off keeps GX's 
   follows the machine's left and right strafe commands. Squeezing both triggers pulls both paddles.
 - The driver's spin attack uses GX's first-person trail. The cockpit projects the low part of
   the arc just above the dashboard so it remains visible through the windscreen.
-- The shader computes the reflections for each frame using the venue light and vehicle orientation.
-  Highlights on the console and wheel also follow distance along the course. The carbon weave and rubber grain
-  stay attached to the surfaces as they move.
-- The left screen shows position, lap, elapsed time and current lap time. It briefly shows the
-  completed lap and gap at the finish line. The centre screen shows speed. The right screen traces
+- On every course the cockpit responds to the venue lights, the machine's orientation and
+  the surrounding scene. The renderer samples the view before drawing the cockpit so the
+  dashboard cannot light itself through the next frame. The shader estimates directional
+  light from the visible sky, scenery and track, dims the venue lighting in dark zones and
+  filters reflections according to the surface finish. Lights outside the view generally
+  drop out. The [enhanced Mute City circuits](../TWIST_ROAD.md) also track nearby rail
+  strips and lamps as they pass out of view.
+- Each side of the windscreen reflects the lit panel and live instruments. The renderer mirrors
+  them across the glass before applying the pilot's head movement. Filtering softens small text
+  and the reflection fades out toward the centre of the driving view.
+- In Practice the left screen keeps three clocks visible, including at the finish line.
+  TIME counts the entire run, LAP TIME counts the current lap and BEST TIME shows the fastest
+  completed lap of this run. It reads `--:--.---` until the first lap is complete. The header
+  shows the lap and, when racing rivals, position. In other races the completed lap and gap
+  briefly replace the running times at the finish line.
+- The centre screen shows speed. The right screen traces
   course checkpoints and shows rival positions in white and the driver's direction in yellow.
 - The fixed bar above the left screen shows remaining energy, with marks at 25%, 50% and 75%.
   Its bright edge moves right as the machine recharges. The bar and the seven lamps to the left
@@ -129,7 +147,9 @@ after boost ends. The instruments stay fixed. Turning the option off keeps GX's 
   in use. The right arc illuminates from bottom to top in 200 km/h increments up to 1,400 km/h.
 
 The `app_cockpit_view` scenario exercises the live option and camera transitions on Split Oval when the
-CX model is packaged. It uses a separate test save.
+CX model is packaged. It uses a separate test save. With the cockpit model available,
+`render_cockpit` and `render_cockpit_gl` check the Practice readouts and the response to
+changing illumination on Vulkan and OpenGL.
 
 ## Steering wheels (main.dol)
 

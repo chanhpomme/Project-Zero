@@ -149,7 +149,7 @@ class VulkanBackend final : public Backend {
   int samples() const override { return samples_; }
   bool sample_shading() const override { return sample_shading_; }
   void prepare_samples(int samples, bool sample_shading) override;  // vk_msaa.cpp: the worker makes their pipelines
-  // vk_pipelines.cpp: the sample mode's, the shadow pass's (sample mode 0 under a multisampled EFB) or the post
+  // vk_pipelines.cpp: the sample mode's, sample mode 0 under a multisampled EFB or the post
   // smoothing's
   bool pipelines_pending() override;
   bool wait_pipelines_ready(int ms) override;
@@ -368,6 +368,7 @@ class VulkanBackend final : public Backend {
   static constexpr int kFrames = 2;
   std::array<Frame, kFrames> frames_;
   int cur_ = 0;
+  uint64_t stream_generation_ = 0;  // invalidates reflection slices even on a mid-frame ring rollover
   bool rendering_ = false;
 
   VkSwapchainKHR sc_ = VK_NULL_HANDLE;
@@ -565,13 +566,13 @@ class VulkanBackend final : public Backend {
   // ---- texture options and the shadow pass (0.4.0, vk_draw.cpp / vk_shadowpass.cpp; docs/RENDERER.md "Texture
   // options", "Shadow pass"): the pipelines of sample mode 0 also while the EFB is multisampled (the shadow pass draws
   // single-sampled): want_mode0_pipelines (game thread) asks the worker for them after the EFB's own mode;
-  // ask_mode0_for_shadows asks as soon as the shadow quality is above Normal with edge smoothing on (once a frame, the
+  // ask_mode0_for_passes requests them for enhanced shadows or racing mirrors under MSAA (once a frame, the
   // in-game menu's wait, begin_pass, the start), never the game thread making them (0.2.1)
   std::atomic<bool> pipe_mode0_wanted_{false};
   std::atomic<bool> pipe_mode0_running_{false};  // the worker's pass for them is under way
   void want_mode0_pipelines();  // vk_pipelines.cpp
-  bool mode0_wanted_for_shadows() const;  // the shadow pass needs them and the worker has not made them yet
-  void ask_mode0_for_shadows();  // ... then the worker is asked (unless it is, or it is making them)
+  bool mode0_wanted_for_passes() const;  // a single-sample pass needs them and the worker has not made them yet
+  void ask_mode0_for_passes();  // ... then the worker is asked (unless it is, or it is making them)
   bool pipelines_pending_now();  // pipelines_pending without asking (also under pipe_mutex_)
   // texture options (vk_draw.cpp): the samplers made so far go to the frame's dead list (backend.h drop_samplers)
   void drop_samplers() override;
@@ -579,13 +580,14 @@ class VulkanBackend final : public Backend {
   // place of the EFB's (efb_color_ / efb_depth_, the multisampled ones put aside: draws, clears and copies use them as
   // they would the EFB) and the draws use sample mode 0's pipelines; tsx() / tsy() are the pixels per native pixel of
   // what the draws, clears and copies go to (the EFB's scale, or the pass's)
-  bool begin_pass(int mult, const Rect& native) override;
+  bool begin_pass(int mult, const Rect& native, PassKind kind) override;
   void end_pass() override;
   struct PassTarget {
     Image color, depth;  // (while a pass is on: the EFB's images, swapped with these)
     Image scratch;       // a mipmap copy's level 0, rendered here and copied into its texture with the other levels
   };
-  PassTarget pass_targets_[2];  // [0] the game's passes, [1] the frame interpolation's replays (replay_)
+  PassTarget pass_targets_[3];  // game shadows, replay shadows, per-view reflection
+  Image cabin_scratch_;         // cockpit illumination and the road mirror have different resolutions
   Image pass_ms_[2];            // the EFB's multisampled images while a pass is on
   struct PassClear {
     Rect r;

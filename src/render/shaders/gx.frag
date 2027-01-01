@@ -50,6 +50,7 @@ layout(location = 0) out vec4 o_color;
 #ifdef METAL
 // false: the alpha test keeps every pixel, and the shader has no discard (vk_pipelines.cpp make_gx_pipeline)
 layout(constant_id = 0) const bool kAlphaTest = true;
+layout(constant_id = 1) const uint kFragment = 0u;  // vk_pipelines.h Fragment
 // macOS: what Metal's samplers and blending do not have, per draw (vulkan/vk_draw.cpp MetalPush)
 layout(push_constant) uniform MetalPush {
   vec4 lod_bias[2];  // the texture maps' detail level biases (a Vulkan sampler's mipLodBias)
@@ -160,6 +161,12 @@ int tev_alpha_input(uint sel, ivec4 r[4], ivec4 texc, ivec4 rasc, int ka) {
 #endif
 
 #include "cx_material.glsl"
+#include "cx_sky.glsl"
+#include "cx_road.glsl"
+#include "cx_city.glsl"
+#include "cx_twist.glsl"
+#include "cx_venues.glsl"
+#include "cx_circuits.glsl"
 
 ivec4 tev(out ivec4 last_tex) {
   ivec4 r[4] = ivec4[4](pu.regs[0], pu.regs[1], pu.regs[2], pu.regs[3]);
@@ -312,14 +319,128 @@ ivec4 tev(out ivec4 last_tex) {
   return clamp(ivec4(r[cdest].rgb, r[adest].a), 0, 255);
 }
 
+#ifdef METAL
+// Equivalent to tev() for the combinations matched by surface_tev in
+// vk_pipelines.cpp. Keep the integer lerp, stage clamps and the multiply
+// and divide by texture size (including non-power-of-two textures).
+ivec3 surface_mul(ivec3 b, ivec3 c) {
+  c &= 255;
+  return (b * (c + (c >> 7)) + 128) >> 8;
+}
+
+// Static indirect matrices used for waves, heat haze and animated rails.
+// The CPU checks the format, bias, matrix and wrap fields together.
+vec2 surface_offset(uint iw) {
+  uvec4 o = pu.ind_order[iw & 3u];
+  vec3 t = v_tc[o.x & 7u];
+  vec2 uv = t.xy / (t.z != 0.0 ? t.z : 1.0);
+  uv /= vec2(float(1u << o.z), float(1u << o.w));
+  ivec3 v = o.y < 8u ? sample_map(o.y, uv).abg : ivec3(0);
+  if (iw == 0x270u) v -= 128;
+  if (iw == 0xda208u) v &= 15;
+  uint row = iw == 0x401u ? 2u : 0u;
+  ivec4 a = pu.ind_mtx[row], b = pu.ind_mtx[row+1u];
+  return vec2(dot(vec3(a.xyz), vec3(v)), dot(vec3(b.xyz), vec3(v))) / 1024.0 * exp2(float(a.w));
+}
+
+ivec4 surface_sample(uvec4 stage, uint index) {
+  vec3 t = v_tc[index];
+  if (kFragment == 4u && stage.w == 0xda208u) t = v_tc[index + 1u];
+  uint map = (stage.z >> 4) & 7u;
+  vec2 size = pu.texsize[map].xy;
+  vec2 tc = t.xy / (t.z != 0.0 ? t.z : 1.0) * size;
+  if (kFragment == 4u && stage.w != 0u) {
+    if (stage.w == 0xda208u) tc = mod(tc, 16.0);
+    tc += surface_offset(stage.w);
+  }
+  ivec4 c = sample_map(map, tc / size);
+  return (stage.z & 0x800000u) != 0u ? swz(c, 1u) : c;
+}
+
+ivec4 surface_layer(ivec4 prev, uvec4 stage, ivec4 t, inout ivec3 mask) {
+  if (stage.x == 0x80fffu) prev.a = lerp8(0, t.a, prev.a);
+  else if (stage.x == 0xc8fe8fu) mask = surface_mul(t.rgb, pu.konst[1].rgb);
+  else if (stage.x == 0x8068fu) prev.rgb = min(ivec3(255), prev.rgb + surface_mul(t.rgb, mask));
+  else if (stage.x == 0x8f08fu) prev.rgb = surface_mul(t.rgb, prev.rgb);
+  else if (stage.x == 0x8f980u) {
+    ivec3 a = prev.rgb & 255;
+    prev.rgb = ivec3(lerp8(a.r, t.r, t.a), lerp8(a.g, t.g, t.a), lerp8(a.b, t.b, t.a));
+  } else if (stage.x == 0xff8u) prev.rgb = min(ivec3(1023), prev.rgb + t.rgb);
+  else if (stage.x == 0xc0ff8u) prev.rgb = clamp(prev.rgb - t.rgb, 0, 255);
+  else prev.rgb = min(ivec3(255), prev.rgb + (stage.x == 0x80c8fu ? t.rgb : surface_mul(t.rgb, pu.konst[0].rgb)));
+  return prev;
+}
+
+ivec4 sprite_tev() {
+  uvec4 stage = pu.stage[0];
+  if (stage.x == 0x8afffu) return ivec4(round(clamp(v_c0, 0.0, 1.0) * 255.0));
+  ivec4 t = surface_sample(stage, 0u);
+  if (stage.x == 0x8482fu) {
+    ivec4 reg = pu.regs[1] & 255;
+    ivec4 add = ivec4(surface_mul(reg.rgb, t.rgb), lerp8(0, reg.a, t.a));
+    return clamp(pu.regs[2] + add, 0, 255);
+  }
+  if (stage.x == 0x8f28fu) {
+    ivec4 reg = pu.regs[1], k = pu.konst[2];
+    return ivec4(surface_mul(surface_mul(t.rgb, reg.rgb), k.rgb), lerp8(0, clamp(reg.a, 0, 255), k.a));
+  }
+  ivec4 k = pu.konst[0];
+  if (stage.x == 0x8fe8fu) return ivec4(surface_mul(t.rgb, k.rgb), lerp8(0, t.a, k.a));
+  ivec3 rgb = stage.x == 0x8f8efu ? surface_mul(k.rgb, t.rgb) : k.rgb;
+  return ivec4(rgb, lerp8(0, k.a, t.a));
+}
+
+ivec4 surface_tev() {
+  uvec4 base = pu.stage[0];
+  ivec4 t = surface_sample(base, 0u);
+  ivec4 ras = ivec4(round(clamp(v_c0, 0.0, 1.0) * 255.0));
+  ivec3 rgb;
+  if (base.x == 0x8afffu) rgb = ras.rgb;
+  else if (base.x == 0x82fffu) rgb = clamp(pu.regs[1].rgb, 0, 255);
+  else if (base.x == 0x88fffu) rgb = t.rgb;
+  else if (base.x == 0x8ac8fu) rgb = min(ivec3(255), t.rgb + ras.rgb);
+  else rgb = surface_mul(t.rgb, base.x == 0x8fa8fu ? ras.rgb : pu.regs[1].rgb);
+  int a = (base.y == 0x80bffu || base.y == 0x80f67u) ? ras.a : pu.regs[1].a;
+  if (base.y == 0x80f67u || base.y == 0x80e67u) a = lerp8(0, t.a, a & 255);
+  ivec4 c = ivec4(rgb, clamp(a, 0, 255));
+  ivec3 mask = ivec3(0);
+  if (pu.misc.x >= 2u) c = surface_layer(c, pu.stage[1], surface_sample(pu.stage[1], 1u), mask);
+  if (pu.misc.x >= 3u) c = surface_layer(c, pu.stage[2], surface_sample(pu.stage[2], 2u), mask);
+  if (pu.misc.x >= 4u) c = surface_layer(c, pu.stage[3], surface_sample(pu.stage[3], 3u), mask);
+  return min(c, ivec4(255));
+}
+#endif
+
 void main() {
   ivec4 last_tex = ivec4(255);
   ivec4 outc;
   uint flags = uint(pu.efb.z);
+#ifdef METAL
+  if (kFragment == 3u)
+    outc = cx_cockpit();
+  else if (kFragment == 5u)
+    outc = sprite_tev();
+  else if (kFragment != 0u) {
+    outc = surface_tev();
+    if (kFragment == 6u) {
+      // The venue path is the kind >= 26 branch of cx_circuit. Keep
+      // the deck and mirror programs out of scenery-heavy draws.
+      uint kind = (pu.stage[0].z >> 25) & 31u;
+      vec3 rgb = cx_venue(vec3(outc.rgb) / 255.0, v_tc[0].xy, kind, pu.stage[1].z >> 25);
+      outc.rgb = ivec3(round(rgb * 255.0));
+    } else if (kFragment != 2u) {
+      outc.rgb = cx_twist(outc.rgb, pu.stage[0].z);
+      outc = cx_atmosphere(outc, pu.stage[0].z);
+    }
+  } else
+#endif
   if ((flags & 1u) != 0u)
     outc = cx_material(flags);
-  else
+  else {
     outc = tev(last_tex);
+    outc.rgb = cx_twist(outc.rgb, pu.stage[0].z);
+    outc = cx_atmosphere(outc, pu.stage[0].z);
+  }
   if (v_charge.w > 0.0) outc.rgb = cx_recharge(outc.rgb);
 
   // alpha test

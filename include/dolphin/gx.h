@@ -1300,6 +1300,53 @@ void GXPortRechargeParticle(GXPortRechargeLayer layer);
 /* Scope the recharge sweep to a machine draw. A zero fade restores ordinary shading. */
 void GXPortRecharge(u8 phase, u8 fade);
 
+/* Course texture objects carry these tags even while the live option is off. */
+typedef enum GXPortTwistMaterial {
+    GX_PORT_TWIST_NONE = 0,
+    GX_PORT_TWIST_DECK = 1,
+    GX_PORT_TWIST_STEEL = 2,
+    GX_PORT_TWIST_RED = 3,
+    GX_PORT_TWIST_UNDERSIDE = 4,
+    GX_PORT_TWIST_GLASS = 5,
+    GX_PORT_TWIST_SIGN = 6,
+    GX_PORT_TWIST_METAL = 7,
+    GX_PORT_TWIST_BARRIER = 8,
+    GX_PORT_TWIST_CHARGE = 9,
+    GX_PORT_TWIST_SKY = 10,
+    GX_PORT_TWIST_HORIZON = 11,
+    GX_PORT_TWIST_GROUND = 12,
+    GX_PORT_TWIST_DISTRICT = 13,
+    GX_PORT_TWIST_STAR = 14,
+    GX_PORT_TWIST_BEACON = 15,
+    GX_PORT_TWIST_TUNNEL = 16,
+    GX_PORT_TWIST_TUNNEL_LIGHT = 17,
+    GX_PORT_TWIST_GRATE = 18,
+    GX_PORT_TWIST_CHARGE_BASE = 19,
+    GX_PORT_TWIST_TUNNEL_DECK = 20,
+    GX_PORT_CIRCUIT_DECK = 21,
+    GX_PORT_CIRCUIT_GRATE = 22,
+    GX_PORT_CIRCUIT_TRIM = 23,
+    GX_PORT_CIRCUIT_RAIL = 24,
+    GX_PORT_CIRCUIT_CHARGE = 25,
+    GX_PORT_CIRCUIT_SKY = 26,
+    GX_PORT_CIRCUIT_TERRAIN = 27,
+    GX_PORT_CIRCUIT_METAL = 28,
+    GX_PORT_CIRCUIT_FACADE = 29,
+    GX_PORT_CIRCUIT_LIGHT = 30,
+    GX_PORT_CIRCUIT_WATER = 31
+} GXPortTwistMaterial;
+int GXPortTwistRoadEnabled(void);
+void GXPortSetTwistMaterial(GXTexObj* obj, GXPortTwistMaterial material);
+void GXPortSetCircuitMaterial(GXTexObj* obj, u8 kind, u8 course);
+/* Bound the original draws for one road reflection per camera. */
+typedef enum GXPortTwistPhase {
+    GX_PORT_TWIST_BEGIN,
+    GX_PORT_TWIST_CITY,
+    GX_PORT_TWIST_TRANSLUCENT,
+    GX_PORT_TWIST_RESOLVE
+} GXPortTwistPhase;
+void GXPortTwistView(GXPortTwistPhase phase);
+
 /* CX pilot's view. The renderer only consumes a snapshot, never game objects or input state. */
 int GXPortCockpitEnabled(void);
 int GXPortCockpitBoostEnabled(void);
@@ -1317,8 +1364,10 @@ typedef struct GXPortCockpitBoost {
 typedef struct GXPortCockpit {
     float speed, energy, steer, pitch, strafe, accel, brake;
     float paddle_left, paddle_right;
+    float lean, surge; /* eased lateral and longitudinal seat motion, each in -1..1 */
     int lap, laps, rank, racers, minutes, seconds, millis;
     int lap_minutes, lap_seconds, lap_millis, last_lap, gap_sign;
+    int practice, best_minutes, best_seconds, best_millis;
     int boost_unlocked, boost_ready, boosting, dash, pit, side_attack, spin_attack;
     GXPortCockpitBoost boost_fx;
     float aspect;
@@ -1327,8 +1376,15 @@ typedef struct GXPortCockpit {
     float player_x, player_z, forward_x, forward_z;
     float light_dir[3]; /* toward the venue key, in machine space */
     GXColor key_light, course_light;
-    u16 heading, light_phase; /* one turn = 65536 */
-    s16 roll;
+    GXColor ambient;
+    float scene_projection[2]; /* focal lengths of the road camera, including boost and wide aspect */
+    int in_dark;
+    /* The two upper and two lower tubes, then six nearest amber lenses.
+     * Each row is a direction in eye space and its incident intensity. */
+    float verge[10][4];
+    float rail_axis[4][4];
+    u16 twist_road; /* reflect the enhanced course lights on the cockpit */
+    u16 enclosed_course; /* sample the driver's view inside the copper tunnels */
     int map_racer_count;
     GXPortCockpitRacer racers_on_map[30];
     const GXPortCourseSegment* segments;

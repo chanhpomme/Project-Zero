@@ -14,7 +14,7 @@
 //
 // Its pipelines are those of sample mode 0 (single-sampled); while the EFB is multisampled, the pipeline worker makes
 // them, never the game thread (0.2.1): asked as soon as edge smoothing is on and the shadow quality above Normal
-// (vk_pipelines.cpp ask_mode0_for_shadows: at the start, once a frame, from the in-game menu, which waits for them
+// (vk_pipelines.cpp ask_mode0_for_passes: at the start, once a frame, from the in-game menu, which waits for them
 // before the game goes on, and at a pass). A pass that comes before the worker has made them (a change without the
 // menu: the input script's "!shadow-quality=") is waited for in a headless or virtual-time run (the same pictures in
 // every run, as the post-process smoothing); a player's window does not wait: begin_pass declines it, so the shadow is
@@ -97,14 +97,15 @@ void VulkanBackend::pass_use_mode(uint32_t mode) {
   bound_pipeline_ = VK_NULL_HANDLE;
 }
 
-bool VulkanBackend::begin_pass(int mult, const Rect& r) {
+bool VulkanBackend::begin_pass(int mult, const Rect& r, PassKind kind) {
   if (pass_on_ || mult < 2 || r.x < 0 || r.y < 0 || r.w <= 0 || r.h <= 0 || !efb_color_.img) return false;
-  const int sx = scale_x_ * mult, sy = scale_y_ * mult;
+  const bool reflection = kind == PassKind::Reflection;
+  const int sx = reflection ? mult : scale_x_ * mult, sy = reflection ? mult : scale_y_ * mult;
   const uint32_t w = (uint32_t)((r.x + r.w) * sx), h = (uint32_t)((r.y + r.h) * sy);
   if (w > props_.limits.maxImageDimension2D || h > props_.limits.maxImageDimension2D) return false;
   const uint32_t mode = pipe_mode_;
   if (mode != 0 && !pass_pipelines_ready()) return false;  // a multisampled EFB: the pass draws with mode 0's
-  const int which = replay_ ? 1 : 0;
+  const int which = reflection ? kReflectionTarget : (replay_ ? 1 : 0);
   PassTarget& t = pass_targets_[which];
   if (!t.color.img || t.color.w != w || t.color.h != h) {
     destroy_later(t.color);
@@ -225,6 +226,7 @@ void VulkanBackend::pass_mipmaps(Image& dst, Image& level0) {
 // Shutdown (vk_device.cpp, after the EFB's images went; the device idle): whatever the slots hold - the pass's images,
 // or the EFB's while a pass was on - is destroyed (each image is in exactly one place).
 void VulkanBackend::destroy_pass_targets() {
+  destroy_image(cabin_scratch_);
   for (PassTarget& t : pass_targets_)
     for (Image* i : {&t.color, &t.depth, &t.scratch}) destroy_image(*i);
   for (Image& i : pass_ms_) destroy_image(i);
