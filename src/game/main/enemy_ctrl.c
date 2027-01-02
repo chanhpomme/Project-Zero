@@ -2088,6 +2088,18 @@ static void hud_cockpit_lighting(GXPortCockpit* panel, const Car* car) {
     }
 }
 
+s32 hud_bomb_frames(void) {
+    /* The Story link is reused for other mission messages after the race. */
+    if (g_game_mode == MD_STORY && stage_get_course() == 42 &&
+        (g_enemy_ctrl_work.screen_flags[0] & ENEMY_CTRL_SCREEN_STORY_COUNTDOWN) && g_story_links.timer) {
+        s32 frames = *g_story_links.timer;
+        /* Timer 2 starts at 240 and triggers the blast at 60. Its last
+         * second is the aftermath, outside the playable countdown. */
+        if (frames >= 60 && frames <= 240) return frames - 60;
+    }
+    return -1;
+}
+
 /* CX: read the same machine and clock as the race HUD. The applied controls include the game's
  * steering response, trigger mapping and accelerator/brake limits. */
 void hud_draw_cockpit(void) {
@@ -2152,6 +2164,7 @@ void hud_draw_cockpit(void) {
         panel.chapter = stage_get_course() - 36;
         if (g_enemy_ctrl_work.screen_flags[0] & ENEMY_CTRL_SCREEN_STORY_SPEED) {
             panel.minimum_speed = g_story_links.value ? g_story_links.value : 800;
+            panel.bomb_frames = GXPortTwistRoadEnabled() ? hud_bomb_frames() : -1;
         }
     }
     panel.best_minutes = course->best_lap_time.min;

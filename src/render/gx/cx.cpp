@@ -61,7 +61,9 @@ bool read_bytes(std::istream& in, void* dest, size_t bytes) {
   return bool(in.read(static_cast<char*>(dest), (std::streamsize)bytes));
 }
 
-TexId upload_mips(Backend& be, unsigned w, unsigned h, uint8_t* p) {
+}  // namespace
+
+TexId gx::upload_mips(Backend& be, unsigned w, unsigned h, uint8_t* p) {
   const int levels = (int)std::bit_width(std::max(w, h));
   TexId tex = be.create_texture((int)w, (int)h, levels);
   if (!tex) return 0;
@@ -83,6 +85,7 @@ TexId upload_mips(Backend& be, unsigned w, unsigned h, uint8_t* p) {
   return tex;
 }
 
+namespace {
 TexId load_image(Backend& be, std::istream& in, size_t& pixels_left, uint32_t image_bytes = 0) {
 #if SDL_VERSION_ATLEAST(3, 4, 0)
   uint32_t size = image_bytes;
@@ -105,7 +108,7 @@ TexId load_image(Backend& be, std::istream& in, size_t& pixels_left, uint32_t im
   if (!png || png->w != (int)w || png->h != (int)h) return 0;
   Surface rgba(SDL_ConvertSurface(png.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
   if (!rgba || rgba->pitch != (int)w * 4) return 0;
-  return upload_mips(be, w, h, static_cast<uint8_t*>(rgba->pixels));
+  return gx::upload_mips(be, w, h, static_cast<uint8_t*>(rgba->pixels));
 #else
   // Older SDL releases have no PNG decoder. Preserve the stock rendering path on those builds.
   return 0;
@@ -189,15 +192,6 @@ bool read_model(Backend& be, std::ifstream& in, Model& model, const char* name) 
   return true;
 }
 
-PixelUniforms cx_uniforms(float alpha) {
-  PixelUniforms pu = gx::g.pu;
-  pu.misc[0] = pu.misc[1] = pu.misc[2] = 0;
-  pu.alpha_test[0] = pu.alpha_test[3] = GX_ALWAYS;
-  pu.alpha_test[2] = GX_AOP_AND;
-  pu.efb[3] = alpha;
-  return pu;
-}
-
 void child_pose(VertexUniforms& vu, int parent, int child, const Mtx part) {
   for (int r = 0; r < 3; ++r) {
     const auto& m = vu.posmtx[parent + r];
@@ -248,6 +242,15 @@ struct Thrust {
 };
 
 }  // namespace
+
+PixelUniforms gx::cx_uniforms(float alpha) {
+  PixelUniforms pu = gx::g.pu;
+  pu.misc[0] = pu.misc[1] = pu.misc[2] = 0;
+  pu.alpha_test[0] = pu.alpha_test[3] = GX_ALWAYS;
+  pu.alpha_test[2] = GX_AOP_AND;
+  pu.efb[3] = alpha;
+  return pu;
+}
 
 // Keep the CPU copy as well for the frame interpolation recorder and backends without static buffers.
 void gx::StaticMesh::upload(Backend& be) {
@@ -350,7 +353,7 @@ static TexId relief_map(Backend& be, bool canyon) {
         pixels[4 * i + 1] = byte(.5f + v * inv);
       }
     }
-    return upload_mips(be, size, size, pixels.data());
+    return gx::upload_mips(be, size, size, pixels.data());
   }
   for (int y = 0; y < size; ++y) {
     for (int x = 0; x < size; ++x) {
@@ -364,7 +367,7 @@ static TexId relief_map(Backend& be, bool canyon) {
       dst[3] = byte((noise() - .997f) * 334.f);
     }
   }
-  return upload_mips(be, size, size, pixels.data());
+  return gx::upload_mips(be, size, size, pixels.data());
 }
 
 TexId gx::create_weather_map(Backend& be) { return relief_map(be, false); }

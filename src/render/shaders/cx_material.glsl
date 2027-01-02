@@ -623,7 +623,67 @@ ivec4 cx_cockpit() {
   return ivec4(round(clamp(colour,0.0,1.0)*255.0),255);
 }
 
+// The destruction pass uses premultiplied colour. Scattering smoke can obscure
+// the background, while sparks and the light cast on the road only add light.
+ivec4 cx_blast() {
+  vec2 p = v_tc[0].xy;
+  float kind = v_tc[0].z;
+  float r2 = dot(p,p);
+  vec4 c = v_c0;
+  if (kind > 4.5) {
+    // Sample the water film in metres, fixed to the road as the eye moves.
+    vec2 uv = v_tc[5].xy * 0.42;
+    vec3 surface = texture(tex[0], uv).rgb;
+    float grain = clamp(0.9 + 1.4 * (surface.g - 0.5) + 1.1 * (surface.b - 0.5), 0.18, 1.8);
+    float light = exp2(-9.0 * r2) * grain;
+    c = vec4(c.rgb * c.a * light, 0.0);
+  } else if (kind > 3.5) {
+    // Footprint on the road plane. Ripple the leading edge with the same
+    // relief map as the cloud so that the light breaks up as it travels.
+    float grain = texture(tex[0], p * vec2(0.7, 2.8)).g - 0.5;
+    float d = length(p) + 0.025 * grain;
+    float crest = 1.0 - smoothstep(0.0, 0.067, abs(d - 0.73));
+    float light = (0.13 * crest + exp2(-5.4 * r2)) * (1.0 + 0.55 * grain);
+    c = vec4(c.rgb * c.a * light, 0.0);
+  } else if (kind > 2.5) {
+    float fade = smoothstep(-1.0, 0.76, p.x) * (1.0 - smoothstep(0.76, 1.0, p.x));
+    float line = exp2(-36.0*p.y*p.y);
+    vec3 filament = c.rgb * (0.38 * exp2(-5.5*p.y*p.y) + line) + vec3(0.4,0.42,0.19) * line;
+    c = vec4(filament * c.a * fade, 0.0);
+  } else if (kind > 1.5) {
+    // Each plume carries its own orientation, birth time and seed. Advect
+    // two noise scales over a curved front rather than sliding a tile across
+    // the screen. R, G and B store height, fine noise and directional relief.
+    float heat = v_tc[5].x;
+    float seed = v_tc[5].y;
+    float t = v_tc[5].z;
+    vec2 uv = p * (0.23 + 0.085 * r2) + vec2(seed, seed * 1.719);
+    vec3 a = texture(tex[0], uv + vec2(0.06,0.18)*t).rgb - 0.5;
+    vec3 b = texture(tex[0], uv.yx * 1.97 + a.rg * 0.105 - vec2(0.16,0.04)*t).rgb - 0.5;
+    float billow = a.r + 0.46*b.r + 0.17*b.g;
+    float depth = 0.61 - r2 + 0.74*billow;
+    float density = smoothstep(-0.15, 0.33, depth) * (1.0-smoothstep(0.68,1.0,r2));
+    float lit = clamp(0.44 + 0.52*a.b + 0.21*b.b + 0.34*billow + 0.18*p.y, 0.0, 1.0);
+    vec3 soot = mix(vec3(0.036,0.031,0.043), vec3(0.24,0.265,0.31), lit);
+    float flame = heat + 0.42*depth + 0.54*billow + 0.15*a.b - 0.44;
+    vec3 fire = mix(vec3(0.30,0.040,0.012), vec3(1.0,0.24,0.014), smoothstep(0.0,0.36,flame));
+    fire = mix(fire, vec3(1.0,0.76,0.21), smoothstep(0.32,0.77,flame));
+    fire = mix(fire, vec3(1.0,0.99,0.88), smoothstep(0.70,1.02,flame));
+    float burn = smoothstep(-0.16,0.17,flame) * smoothstep(0.02,0.32,heat);
+    float alpha = density * c.a;
+    vec3 rgb = mix(soot + heat * vec3(0.19,0.04,0.008), fire, burn);
+    c = vec4(rgb * alpha, alpha * (1.0-0.18*burn));
+  } else if (kind > 0.5) {
+    float halo = 0.48 * exp2(-7.0*r2) + exp2(-34.0*r2);
+    c = vec4(c.rgb * c.a * halo, 0.0);
+  } else {
+    c.rgb *= c.a;
+  }
+  return ivec4(round(clamp(c,0.0,1.0) * 255.0));
+}
+
 ivec4 cx_material(uint flags) {
+  if ((flags & 512u) != 0u) return cx_blast();
   if ((flags & 128u) != 0u) {
     vec4 ink = v_c0;
     if (v_tc[0].z > 1.5) {

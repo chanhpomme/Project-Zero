@@ -13,6 +13,7 @@
 #include "main/car.h"
 #include "main/game_c.h"
 #include "main/phys.h"
+#include "main/screen_effect.h"
 #include "main/sound.h"
 #include "main/stcoli.h"
 #include "dol/avload.h"
@@ -135,6 +136,14 @@ static inline void effect_car_mtxA_set_translate(const Vec* pos) {
  * many views draw this machine. Track the phase even with CX off for live menu switching. */
 static PortRecharge s_recharge[CAR_RACER_MAX];
 
+/* Preserve the point of destruction even when the wreck keeps travelling.
+ * Advance once per simulation tick, independently of views. */
+static GXPortBlast s_blast[CAR_RACER_MAX];
+
+u32 effect_car_blast_age(s32 index) {
+    return (u32)index < CAR_RACER_MAX && GXPortTwistRoadEnabled() ? s_blast[index].age : 0;
+}
+
 PortRecharge effect_car_recharge(s32 index) {
     return (u32)index < CAR_RACER_MAX ? s_recharge[index] : (PortRecharge){0};
 }
@@ -153,6 +162,7 @@ void effect_car_init(Effect* effect) {
     car = effect->owner_or_work;
     if ((u32)car->index < CAR_RACER_MAX) {
         s_recharge[car->index] = (PortRecharge){0};
+        s_blast[car->index].age = 0;
     }
     effect->model_or_work = alloc_calloc(g_main_heap, EFFECT_CAR_WORK_SIZE, "effect_car.c", 199);
     car_get_pos(effect->car_index, &effect->pos);
@@ -203,6 +213,14 @@ void effect_car_update(Effect* effect) {
     car = effect->owner_or_work;
     if ((u32)car_index < CAR_RACER_MAX) {
         PortRecharge* charge = &s_recharge[car_index];
+        GXPortBlast* blast = &s_blast[car_index];
+        /* Keep the replacement active for the lifetime of the old smoke,
+         * even after the last visible plume has faded. */
+        if (!effect->car_exploded) {
+            blast->age = 0;
+        } else if (blast->age && blast->age < 96) {
+            ++blast->age;
+        }
         if (car->flags3 & CAR_FLAG3_PIT) {
             charge->phase = charge->fade == 20 ? (charge->phase + 1) % 36 : 0;
             charge->fade = 20;
@@ -398,9 +416,14 @@ void effect_car_update(Effect* effect) {
     }
 }
 
-/* Kind 1 draw (effect_car_table_draw): nothing. */
+/* Kind 1 draw. The stock path queues its particles individually. */
 /* @orig main_rel 0x00068B68 */
-void effect_car_draw(Effect* effect) { (void)effect; }
+void effect_car_draw(Effect* effect) {
+    u32 age = effect_car_blast_age(effect->car_index);
+    if (effect->car_exploded && age && age < 96) {
+        GXPortDrawDestruction(mathutil_scratch()->mtxb, &s_blast[effect->car_index], effect->car_index);
+    }
+}
 
 /* ---- collisions --------------------------------------------------------------------------------- */
 
@@ -2305,6 +2328,12 @@ void effect_car_explode(Effect* effect, Vec* up) {
     car = effect->owner_or_work;
     if (car->flags & CAR_FLAG_RESTORE) {
         return;
+    }
+    if ((u32)effect->car_index < CAR_RACER_MAX && !game_effects_disabled() && !game_is_card_race()) {
+        f32 height = 20.0f - car->ground_proximity;
+        BOOL grounded = height > 0.0f && height < 2.5f;
+        s_blast[effect->car_index] = (GXPortBlast){effect->pos, effect->vel, grounded ? car->ground_up : *up,
+                                                  grounded ? height : 0.0f, stage_get_course() == 42, 1};
     }
     effect->car_explode_time = 15;
     effect->car_exploded = 1;

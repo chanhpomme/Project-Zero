@@ -434,6 +434,72 @@ void run_reflection_scene() {
   ortho_2d();
 }
 
+void run_destruction_scene() {
+  render::set_twist_road(true);
+  ortho_2d();
+  Mtx44 p = {};
+  p[0][0] = p[1][1] = 1;
+  p[2][2] = -1.0f / 999;
+  p[2][3] = -100.0f / 999;
+  p[3][2] = -1;
+  GXSetProjection(p, GX_PERSPECTIVE);
+  Mtx mount = {{1, 0, 0, 0}, {0, 1, 0, -0.34f}, {0, 0, 1, -3}};
+  auto device = [&](const char* name, int limit, int timer) {
+    begin_scene(name);
+    GXPortDrawStoryBomb(mount, 0, limit, timer);
+    finish_frame();
+  };
+  device("bomb_normal", 700, -1);
+  const auto normal = g_img;
+  device("bomb_very_hard", 800, -1);
+  check(normal != g_img, "the illuminated speed limit follows the difficulty");
+  device("bomb_countdown", 700, 60);
+  const auto countdown = g_img;
+  device("bomb_countdown_hard", 750, 60);
+  check(countdown == g_img && countdown != normal, "the armed device shows remaining time on every difficulty");
+
+  Mtx view = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+  GXPortBlast blast{{0, -1, -12}, {0, 0, -4}, {0, 1, 0}, 0.9f, GX_TRUE, 8};
+  auto draw = [&](const char* name) {
+    begin_scene(name);
+    GXPortDrawDestruction(view, &blast, 0);
+    finish_frame();
+  };
+  draw("blast_fire");
+  const auto fire = g_img;
+  auto hot_pixels = [] {
+    int total = 0;
+    for (size_t i = 0; i + 3 < g_img.size(); i += 4) total += g_img[i] > 210 && g_img[i + 1] > 90;
+    return total;
+  };
+  check(hot_pixels() > 200, "a bright core develops at the point of destruction");
+  blast.wet = GX_FALSE;
+  draw("blast_dry");
+  check(g_img != fire, "only rain adds a reflected fireball");
+  blast.wet = GX_TRUE;
+  draw("blast_replay");
+  check(g_img == fire, "a second view does not advance the blast");
+  blast.age = 65;
+  draw("blast_smoke");
+  const auto smoke = g_img;
+  check(!hot_pixels(), "the fire cools to smoke");
+  blast.age = 96;
+  draw("blast_clear");
+  check(smoke != g_img, "smoke lingers and disperses");
+  expect(320, 240, 10, 20, 30, 0, "the last tick leaves the scene clear");
+  blast.age = 8;
+  begin_scene("blast_occluded");
+  GXLoadPosMtxImm(view, GX_PNMTX0);
+  color_only_tev();
+  vtx_pos_clr_tex(false);
+  quad(-1, -1, 1, 1, -2, GXColor{20, 80, 60, 255});
+  GXPortDrawDestruction(view, &blast, 0);
+  finish_frame();
+  expect(320, 240, 20, 80, 60, 2, "foreground scenery blocks the flash");
+  render::set_twist_road(false);
+  ortho_2d();
+}
+
 void run_scenes() {
   ortho_2d();
 
@@ -1643,6 +1709,7 @@ int main(int argc, char** argv) {
     run_scenes();
     run_reflection_scene();
     run_canyon_join_scene();
+    run_destruction_scene();
   }
   if (opengl && !post) run_other_thread_scene();
   if (g_samples > 1 && !post) run_edge_scenes();

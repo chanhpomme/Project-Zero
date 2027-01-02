@@ -2397,6 +2397,9 @@ void effect_spark_draw(Effect* effect) {
     if (camera_get_current_flags() & 0x80000000u) {
         return;
     }
+    /* A line from the old eye to the new one can cross the entire frame
+     * on a camera cut. The blast draws its own world-space trails. */
+    if (!effect->model_or_work && effect->color_b == 0.0f && effect_car_blast_age(effect->car_index)) return;
     if (effect->model_or_work != NULL) {
         /* the squared speed clamped to 0.1..0.3 (the original computes it again for each use) */
         if (ppc_len2(effect->vel.x, effect->vel.y, effect->vel.z) < 0.1f) {
@@ -4601,6 +4604,9 @@ void effect_break_smoke_update(Effect* effect) {
  * scale / 10). */
 /* @orig main_rel 0x000642E8 */
 void effect_break_smoke_draw(Effect* effect) {
+    /* Only explosion puffs use the large target. Keep the thin smoke from
+     * a scraping wreck and all original simulation and pool lifetimes. */
+    if (effect->scale_target >= 50.0f && effect_car_blast_age(effect->car_index)) return;
     FontOrderNode* entry;
     EffectOrderNode* node;
     f32 radius;
@@ -4890,12 +4896,16 @@ void effect_break_ptcl_draw(Effect* effect) {
     GmaModel* model;
     f32 size;
     Vec pos;
+    u32 age = effect_car_blast_age(effect->car_index);
 
     pos.x = effect->pos.x + effect->rest_offset * effect->contact_normal.x;
     pos.y = effect->pos.y + effect->rest_offset * effect->contact_normal.y;
     pos.z = effect->pos.z + effect->rest_offset * effect->contact_normal.z;
     model = effect->model_or_work;
     size = effect->scale;
+    /* Let the solid chips separate inside the flash before revealing them. */
+    if (age == 1) return;
+    if (age && age < 6) size *= (age - 1) * 0.2f;
     mathutil_mtxA_from_mtxB_translate(&pos);
     mathutil_mtxA_rotate_y(effect->rot_y);
     mathutil_mtxA_rotate_x(effect->rot_x);
@@ -5198,6 +5208,7 @@ void effect_bomb_fire_update(Effect* effect) {
  * colour; moved `scale` towards the camera when it is farther than 0.1 + scale. */
 /* @orig main_rel 0x00065CDC */
 void effect_bomb_fire_draw(Effect* effect) {
+    if (effect_car_blast_age(effect->car_index)) return;
     GmaModel* model;
     f32 size;
     f32 len;

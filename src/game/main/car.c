@@ -6249,6 +6249,10 @@ void car_story_models_draw(Mtx mtx) {
     offset.y *= 0.52156866f;
     offset.z *= 0.52156866f;
     mathutil_mtxA_translate(&offset);
+    if (stage_get_course() == 42 && GXPortTwistRoadEnabled()) {
+        GXPortDrawStoryBomb(mathutil_scratch()->mtxa, g_frame_counter, g_story_links.value, hud_bomb_frames());
+        return;
+    }
     mathutil_mtxA_push();
     for (i = 0; i < (s32)s_car_story_gma->model_count; i++) {
         mathutil_mtxA_peek();

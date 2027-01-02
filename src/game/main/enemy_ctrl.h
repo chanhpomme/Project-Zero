@@ -135,6 +135,7 @@ void hud_draw_laps_info(s32 unused, s16 laps, f32 alpha);
 void hud_draw_course_record(s32 no_record, s16 index, f32 alpha);
 void hud_draw_course_view(void);
 void hud_reset(void);
+s32 hud_bomb_frames(void);
 void hud_hide_all(void);
 void hud_set_lap_time(u8 view, u32 time);
 void hud_set_best_lap_time(u8 view, u32 time);

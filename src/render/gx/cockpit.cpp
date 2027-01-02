@@ -117,6 +117,8 @@ const char* glyph(char c) {
       return "080210506268 0464";
     case 'B':
       return "08005061635404 5465675808";
+    case 'D':
+      return "08004062664808";
     case 'C':
       return "6150100107185867";
     case 'G':
@@ -274,12 +276,13 @@ void Projector::hud(const GXPortCockpit& d) {
     // Same 300 km/h range as the mission gauge. Keep the warning in
     // sight next to the live speed, including on narrow displays.
     float reserve = std::clamp((d.speed - d.minimum_speed) / 300.f, 0.f, 1.f);
-    uint32_t color = reserve == 0 ? 0xff2411 : reserve < 0.34f ? 0xffb21b : green;
-    lens(749, 608, 122, 21, {color, Glow, reserve == 0 ? 130 : 36});
+    bool alarm = d.bomb_frames >= 0 || reserve == 0;
+    uint32_t color = alarm ? 0xff2411 : reserve < 0.34f ? 0xffb21b : green;
+    lens(749, 608, 122, 21, {color, Glow, alarm ? 130 : 36});
     for (int side : {-1, 1}) {
       for (int i = 0; i < 6; ++i) {
         float y = 597.f + i * 4.f, x = 750 + side * (96 - std::abs(y - 607));
-        line({x, y}, {x + side * 10.f, y}, 2.7f, reserve == 0 || reserve * 6 > 5 - i ? color : 0x273333);
+        line({x, y}, {x + side * 10.f, y}, 2.7f, alarm || reserve * 6 > 5 - i ? color : 0x273333);
       }
     }
   } else {
@@ -345,7 +348,16 @@ void Projector::hud(const GXPortCockpit& d) {
     line({84, 61}, {95, 61}, 2.4f, colour);
     if (d.gap_sign > 0) line({89.5f, 55.5f}, {89.5f, 66.5f}, 2.4f, colour);
   }
-  clock(d.gap_sign ? "GAP" : "TIME", 53, d.minutes, d.seconds, d.millis);
+  if (d.minimum_speed > 0 && d.bomb_frames >= 0) {
+    // The alarm stays latched even if the driver gets back above the limit.
+    int cs = (d.bomb_frames * 100 + 59) / 60;
+    line({0, divider}, {241, divider}, 3, 0xff3519);
+    label("DETONATION", 8, 53, 114, 15);
+    std::snprintf(buf, sizeof buf, "%d.%02d", cs / 100, cs % 100);
+    digits(buf, 233, 48, 23, 23);
+  } else {
+    clock(d.gap_sign ? "GAP" : "TIME", 53, d.minutes, d.seconds, d.millis);
+  }
   if (d.minimum_speed > 0) {
     label("MIN KM/H", 8, 83, 96, 15);
     std::snprintf(buf, sizeof buf, "%d", d.minimum_speed);

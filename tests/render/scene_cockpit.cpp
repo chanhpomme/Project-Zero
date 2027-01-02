@@ -111,6 +111,7 @@ void run_cockpit_scene(const char* path) {
   draw("story_tunnel_midpoint", 0);
   check(g_img != start, "pilot moves on a single-segment Story map");
   d.chapter = 6;
+  d.bomb_frames = -1;
   d.speed = 775;
   d.minimum_speed = 700;
   draw("story_speed_normal", 0);
@@ -125,4 +126,19 @@ void run_cockpit_scene(const char* path) {
       warning += g_img[p] > normal[p] + 25;
     }
   check(warning > 10, "crossing the Story speed limit lights a red warning beside the speedometer");
+  d.minimum_speed = 700;
+  d.bomb_frames = 115;
+  draw("story_bomb", 0);
+  const auto armed = g_img;
+  check(changed(normal, 384, 414) > 10, "detonation clock replaces elapsed time even above the threshold");
+  d.bomb_frames = 6;
+  draw("story_bomb_final", 0);
+  check(changed(armed, 384, 414) > 5, "detonation clock follows the mission timer");
+  check(!changed(armed, 418, 440), "countdown preserves the minimum speed");
+  d.bomb_frames = 0;
+  draw("story_bomb_zero", 0);
+  check(changed(normal, 384, 414) > 10, "zero stays visible until the camera cuts");
+  d.bomb_frames = -1;
+  draw("story_bomb_reset", 0);
+  check(same_frame(normal), "retry clears the alarm and restores the clock");
 }

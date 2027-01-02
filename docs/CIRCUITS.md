@@ -6,8 +6,8 @@ effect when you return to the race. Existing saves keep their
 `[fzero_cx] twist_road` preference. The default on a fresh save is off.
 
 Machine graphics, cockpit view and recharge effects have separate controls.
-The renderer leaves the disc files, race rules, collision meshes and camera
-paths intact. Story movies and mission scripts are unchanged.
+Enhanced circuits also changes the [vehicle destruction effect](game/effects.md#machine-destruction).
+The disc files, race rules, collision meshes, Story movies and mission scripts are unchanged.
 
 ## Where to try each finish
 
@@ -40,10 +40,16 @@ works in each playable chapter. Press D-pad Up twice from the normal chase view.
 | 3 · High Stakes in Mute City | Gold and violet casino lighting, marquee reflections and diamond-cut glass with visible trusses below |
 | 4 · Challenge of the Bloody Chain | Lit office floors along the quay and expansion joints across the dry highway |
 | 5 · Save Jody! | Ribbed tunnel sleeves, amber wall lights and blue accents around the reactor gates |
-| 6 · Black Shadow's Trap | Rain on blacktop, warm industrial lighting, wet guardrails and cool shadows over Port Town |
+| 6 · Black Shadow's Trap | A speed-sensitive bomb, firelight on rain-soaked blacktop, warm industrial lighting and cool shadows over Port Town |
 | 7 · The F-ZERO Grand Prix | Mute City skyline and towers, a separate starting grid and steel decking |
 | 8 · Secrets of the Champion Belt | Hot basalt, glowing lava and cooling fins on the Fire Field road |
 | 9 · Enter the Creators | Glowing cube edges and stationary glass facets over shifting colours. Low studs mark the open drops |
+
+In Chapter 6 the rear display on the bomb shows the minimum speed for the
+selected difficulty (700, 750 or 800 km/h). When the alarm sounds it switches
+to seconds and hundredths. The beacon pulses faster as the timer runs down.
+In cockpit view the left instrument shows the countdown above the minimum
+speed. The camera moves outside at detonation to keep the blast in view.
 
 ## How it works
 

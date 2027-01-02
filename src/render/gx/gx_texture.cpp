@@ -391,6 +391,7 @@ void destroy_all_textures() {
   Backend* be = backend();
   release_reflections(be);
   release_canyon(be);
+  release_story_bomb(be);
   if (be) {
     if (twist_panorama) be->destroy_texture(twist_panorama);
     if (twist_district) be->destroy_texture(twist_district);
@@ -654,6 +655,8 @@ void write_copy_readback_dump() {
   if (!write_png(std::string(dir) + name, shown.data(), d.w, d.h))
     std::fprintf(stderr, "render: warning: FZGX_CAPTURE_DUMP: could not write %s%s\n", dir, name);
 }
+
+TexId weather_map() { return weather; }
 
 }  // namespace fzgx::render::gx
 

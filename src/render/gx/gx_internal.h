@@ -207,6 +207,11 @@ struct StaticMesh {
 };
 void refine_boulder(Backend& be, DrawCall& dc);
 void release_canyon(Backend* be);
+void release_story_bomb(Backend* be);
+TexId weather_map();
+PixelUniforms cx_uniforms(float alpha);
+// Upload RGBA8 and build the mip chain in place, consuming the source pixels.
+TexId upload_mips(Backend& be, unsigned w, unsigned h, uint8_t* p);
 void release_blue_falcon();
 TexId create_weather_map(Backend& be);
 TexId create_canyon_map(Backend& be);

@@ -43,6 +43,7 @@ void effect_car_init(Effect* effect);
 void effect_car_free(Effect* effect);
 void effect_car_update(Effect* effect);
 void effect_car_draw(Effect* effect);
+u32 effect_car_blast_age(s32 index);
 void effect_car_collide(s8 index_a, s8 index_b);
 void effect_car_bomb_hit(s16 car_index, const Vec* pos, Vec* normal, f32 strength);
 void effect_car_hit_init(Effect* effect);

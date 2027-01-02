@@ -1287,6 +1287,14 @@ typedef struct GXPortReactor {
 } GXPortReactor;
 void GXPortDrawBlueFalcon(const Mtx steering, u8 variant, f32 alpha, GXColor mul, GXColor add, GXPortReactor reactor);
 void GXPortDrawBlueFalconExhaust(const Mtx body, f32 alpha, GXBool right, GXPortReactor reactor);
+void GXPortDrawStoryBomb(const Mtx mount, u32 frame, s32 minimum_speed, s32 remaining);
+typedef struct GXPortBlast {
+    Vec origin, velocity, up;
+    f32 ground_distance; /* zero when there is no nearby road */
+    GXBool wet;
+    u32 age; /* one-based simulation ticks, zero when inactive */
+} GXPortBlast;
+void GXPortDrawDestruction(const Mtx view, const GXPortBlast* blast, u32 seed);
 
 GXBool GXPortRechargeSweep(void);
 GXBool GXPortRechargeRings(void);
@@ -1371,6 +1379,7 @@ typedef struct GXPortCockpit {
     int lap_minutes, lap_seconds, lap_millis, last_lap, gap_sign;
     int practice, best_minutes, best_seconds, best_millis;
     int chapter, minimum_speed; /* Story Mode only, zero when inactive */
+    int bomb_frames; /* with minimum_speed, ticks to detonation or -1 before the alarm */
     int boost_unlocked, boost_ready, boosting, dash, pit, side_attack, spin_attack;
     GXPortCockpitBoost boost_fx;
     float aspect;

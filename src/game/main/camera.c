@@ -1405,8 +1405,13 @@ static bool camera_cockpit_available(void) {
 }
 
 bool camera_cockpit_active(void) {
-    return s_cx_cockpit_selected && camera_cockpit_available() && s_game_cameras[0].zoom == 0 &&
-           !(car_get_flags(0) & (CAR_FLAG_FINISHED | CAR_FLAG_OUT_OF_RACE | CAR_FLAG_NO_INPUT));
+    if (!s_cx_cockpit_selected || !camera_cockpit_available() || s_game_cameras[0].zoom != 0) return false;
+    u32 flags = car_get_flags(0);
+    /* The Story script can retire the machine after the chase eye has
+     * updated. Keep the instruments for that final frame, until the cut. */
+    if (s_cx_cockpit_was_active && (flags & CAR_FLAG_JUST_FELL) && g_game_mode == MD_STORY &&
+        stage_get_course() == 42 && GXPortTwistRoadEnabled()) return true;
+    return !(flags & (CAR_FLAG_FINISHED | CAR_FLAG_OUT_OF_RACE | CAR_FLAG_NO_INPUT));
 }
 
 f32 camera_cockpit_steer(void) { return s_cx_yoke_steer.position; }
@@ -2891,6 +2896,22 @@ static void game_camera_exec(void* arg) {
             break;
         }
         case CAMERA_KIND_FALL:
+            /* The fall camera normally holds the last chase eye. On a
+             * cockpit detonation this would leave it inside the blast.
+             * Frame the machine from the road side of the nearest rail. */
+            if (cam == s_game_cameras && s_cx_cockpit_was_active && course && g_game_mode == MD_STORY &&
+                stage_get_course() == 42 && GXPortTwistRoadEnabled()) {
+                mtxa_from_pos_dir_up(&pos, &car->ground_up, &course->forward);
+                offset.x = fmaxf(-5.0f, fminf(5.0f, -course->lateral));
+                offset.y = 3.6f;
+                offset.z = 11.5f;
+                mathutil_mtxA_tf_point(&offset, &target_eye);
+                mathutil_mtxA_tf_point_xyz(&target_at, 0.0f, 1.1f, 0.0f);
+                cam->eye = cam->shake_base = target_eye;
+                cam->at = cam->shake_at_base = target_at;
+                cam->up = car->ground_up;
+                cam->fovy = 55.0f;
+            }
             if (!(car->flags2 & CAR_FLAG2_FALLEN)) {
                 mathutil_vec_lerp(0.2f, &cam->at, &pos, &cam->at);
             }

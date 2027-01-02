@@ -29,6 +29,22 @@ For a before-and-after comparison, keep the same machine and camera and replay t
 Match the first and last `CAR_FLAG3_PIT` frames, check that energy rises identically and include the fade after
 the machine leaves. Compare the size, colour and motion against GX at normal speed before reviewing slow motion.
 
+## Machine destruction
+
+With **Enhanced circuits** enabled, `effect_car_explode` records the position,
+motion and orientation of the machine. The kind-1 update advances one clock
+per destroyed machine. The renderer uses the same clock and seed in every
+view, including split screen. The original effect pools still handle sound,
+camera shake and debris collisions. The new draw replaces the fire, large
+smoke puffs and yellow line sparks with a flash, expanding fire and smoke,
+trailing sparks and tumbling fragments.
+
+The light at the base of the fire follows the local road plane only within
+2.5 metres of the ground. In Chapter 6 the renderer also projects the hot
+parts of the fire onto that plane to approximate a reflection on wet asphalt.
+The mission triggers destruction when timer 2 reaches 60. The bomb and
+cockpit displays subtract that last second, which belongs to the aftermath.
+
 ## Main structures
 
 - `Effect` (main/effect.h): one particle - whether it is active or dying, its kind, flags (`EFFECT_FLAG_*`), life in
