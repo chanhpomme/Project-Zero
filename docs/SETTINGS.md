@@ -323,7 +323,7 @@ complete.
 | | `energy_recharge` | original / sweep / rings / combined (original) | Changes the effect on purple recharge strips when play resumes. Older settings of 0 and 1 map to original and sweep. |
 | | `twist_road` | 0 / 1 (0) | Enable [enhanced circuits](CIRCUITS.md) across all five cups and all nine Story chapters. Applies on resume. |
 | | `cockpit_view` | 0 / 1 (0) | Adds a cockpit to the camera cycle in solo races and Story missions. Requires `fzero-cx/cockpit.cx` for the shared wheel and default interior. Optional shells in `fzero-cx/cockpits` match the vehicle or garage cockpit part. Lighting follows the scene on every course. Practice shows elapsed time, lap time and the best lap of the run. The exterior model setting stays independent. Applies on resume. |
-| | `cockpit_boost` | 0 / 1 (1) | Y boosts and boost pads send blue-white trails from the nose past the canopy. Light sweeps from the dashboard to the yoke as the field of view widens slightly. Applies on resume in cockpit view only. |
+| | `cockpit_boost` | 0 / 1 (1) | Y boosts and boost pads send blue-white trails past the canopy and light up the instruments. The road keeps the original first-person camera's boost zoom with either setting. Applies on resume in cockpit view only. |
 | `[graphics]` | `backend` | `vulkan` / `opengl` (`vulkan`) | the graphics API ("Graphics API" above) |
 | `[graphics]` | `window_mode` | `windowed` / `fullscreen` / `borderless` (`windowed`) | fullscreen = the display's own mode, borderless = a window that covers the display |
 | `[graphics]` | `window_width`, `window_height` | 320 .. 16384, 240 .. 16384 (1280, 960) | the window's size in windowed mode, in pixels |

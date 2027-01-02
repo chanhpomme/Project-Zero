@@ -1,5 +1,5 @@
-// Optional local mesh, no course assets. Leave the entire lower half of the
-// scene unchanged. Only light reflected into the cabin can change those pixels.
+// Optional local mesh, no course assets. The lighting checks leave the
+// lower half of the scene unchanged so they isolate reflected light.
 void run_cockpit_scene(const char* path) {
   render::set_cockpit_view(true, path, true);
   check(GXPortCockpitEnabled(), "loaded cockpit");
@@ -18,12 +18,13 @@ void run_cockpit_scene(const char* path) {
   d.practice = 1;
   d.lap = 1;
   d.energy = 80;
-  auto draw = [&](const char* name, int lamp) {
+  auto draw = [&](const char* name, int lamp, bool road = false) {
     begin_scene(name);
     GXSetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
     constexpr GXColor on{255, 12, 4, 255}, off{10, 20, 30, 255};
     quad(0, 0, 160, 230, 0, lamp < 0 ? on : off);
     quad(480, 0, 640, 230, 0, lamp > 0 ? on : off);
+    if (road) quad(232, 232, 408, 316, 0, {0, 240, 240, 255});
     GXPortDrawCockpit(&d);
     finish_frame();
   };
@@ -43,7 +44,11 @@ void run_cockpit_scene(const char* path) {
       size_t changes = 0;
       for (size_t i = 0; i < reference.size(); ++i) {
         if (reference[i] == g_img[i]) continue;
-        if (i >= 320 * 640 * 4 || i % 4 == 3 || std::abs(reference[i] - g_img[i]) > 1) return false;
+        // The lower lens centre puts the speedometer at row 325 and
+        // leaves glass visible above the side rails down to row 360.
+        const size_t x = i / 4 % 640, y = i / (640 * 4);
+        if (y >= 360 || (y >= 320 && x >= 240 && x < 400)) return false;
+        if (i % 4 == 3 || std::abs(reference[i] - g_img[i]) > 1) return false;
         if (++changes > reference.size() / 5000) return false;  // 0.02% of the frame
       }
       return true;
@@ -75,15 +80,15 @@ void run_cockpit_scene(const char* path) {
   auto same_wheel = [&] {
     if (g_img.size() != dark.size()) return false;
     [[maybe_unused]] int rounded = 0;
-    for (int y = 354; y < 410; ++y) {
+    for (int y = 392; y < 440; ++y) {
       auto same_span = [&](int x, int w) {
         size_t pos = 4 * (y * 640 + x);
         for (size_t p = pos; p < pos + 4 * w; p += 4) {
           if (!std::memcmp(&g_img[p], &dark[p], 4)) continue;
 #if defined(__APPLE__)
-          // As on the upper pane, macOS GL rounds two edge pixels on
-          // curved glass. Allow one RGB step on at most two pixels.
-          if (g_img[p+3] == dark[p+3] && !std::strcmp(render::backend_name(), "OpenGL") && ++rounded <= 2) {
+          // Both macOS drivers can round a highlight on the curved hub
+          // by one RGB step. Keep the two-pixel limit and exact alpha.
+          if (g_img[p+3] == dark[p+3] && ++rounded <= 2) {
             for (int i = 0; i < 3; ++i)
               if (std::abs(g_img[p+i] - dark[p+i]) > 1) return false;
             continue;
@@ -93,7 +98,7 @@ void run_cockpit_scene(const char* path) {
         }
         return true;
       };
-      if (!same_span(227, 14) || !same_span(284, 72) || !same_span(399, 14)) return false;
+      if (!same_span(246, 12) || !same_span(290, 60) || !same_span(382, 12)) return false;
     }
     return true;
   };
@@ -136,19 +141,19 @@ void run_cockpit_scene(const char* path) {
   auto changed = [&](const std::vector<uint8_t>& before, int top, int bottom) {
     int count = 0;
     for (int y = top; y < bottom; y++)
-      for (int x = 155; x < 203; x++) {
+      for (int x = 190; x < 226; x++) {
         size_t p = (y * 640 + x) * 4;
         count += std::abs(g_img[p] - before[p]) > 25;
       }
     return count;
   };
-  check(changed(dark, 414, 440) > 30, "best time replaces dashes");
+  check(changed(dark, 438, 454) > 30, "best time replaces dashes");
   const auto second = g_img;
   d.best_seconds = 37;
   d.best_millis = 102;
   draw("practice_improved", 0);
-  check(changed(second, 414, 440) > 20, "best time updates");
-  check(!changed(second, 380, 410), "current clocks stay independent");
+  check(changed(second, 438, 454) > 20, "best time updates");
+  check(!changed(second, 417, 438), "current clocks stay independent");
   d.practice = 0;
   d.laps = 3;
   draw("time_attack", 0);
@@ -176,9 +181,9 @@ void run_cockpit_scene(const char* path) {
   const auto normal = g_img;
   d.minimum_speed = 800;
   draw("story_speed_very_hard", 0);
-  check(changed(normal, 414, 440) > 5, "Story speed threshold follows the mission difficulty");
+  check(changed(normal, 440, 454) > 5, "Story speed threshold follows the mission difficulty");
   int warning = 0;
-  for (int y = 250; y < 320; ++y)
+  for (int y = 320; y < 356; ++y)
     for (int x = 225; x < 415; ++x) {
       size_t p = (y * 640 + x) * 4;
       warning += g_img[p] > normal[p] + 25;
@@ -188,15 +193,34 @@ void run_cockpit_scene(const char* path) {
   d.bomb_frames = 115;
   draw("story_bomb", 0);
   const auto armed = g_img;
-  check(changed(normal, 384, 414) > 10, "detonation clock replaces elapsed time even above the threshold");
+  check(changed(normal, 418, 440) > 10, "detonation clock replaces elapsed time even above the threshold");
   d.bomb_frames = 6;
   draw("story_bomb_final", 0);
-  check(changed(armed, 384, 414) > 5, "detonation clock follows the mission timer");
-  check(!changed(armed, 418, 440), "countdown preserves the minimum speed");
+  check(changed(armed, 418, 440) > 5, "detonation clock follows the mission timer");
+  check(!changed(armed, 440, 454), "countdown preserves the minimum speed");
   d.bomb_frames = 0;
   draw("story_bomb_zero", 0);
-  check(changed(normal, 384, 414) > 10, "zero stays visible until the camera cuts");
+  check(changed(normal, 418, 440) > 10, "zero stays visible until the camera cuts");
   d.bomb_frames = -1;
   draw("story_bomb_reset", 0);
   check(same_frame(normal), "retry clears the alarm and restores the clock");
+
+  // A road marking must remain visible from the horizon down to 65% of
+  // the screen, even looking through a turn at either end of seat travel.
+  d.chapter = 0;
+  for (float aspect : {4.f / 3, 16.f / 9, 21.f / 9}) {
+    d.aspect = aspect;
+    d.scene_projection[0] = d.scene_projection[1] / aspect;
+    for (float direction : {-1.f, 1.f}) {
+      d.lean = d.surge = d.steer = d.pitch = direction;
+      draw("cockpit_road_clearance", 0, true);
+      bool visible = true;
+      for (int y = 240; y <= 312; y += 4)
+        for (int x = 244; x <= 396; x += 4) {
+          size_t p = (y * 640 + x) * 4;
+          visible &= g_img[p] < 60 && g_img[p+1] > 180 && g_img[p+2] > 180;
+        }
+      check(visible, "dashboard and wheel clear the road ahead");
+    }
+  }
 }

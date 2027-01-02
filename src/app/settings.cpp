@@ -109,7 +109,7 @@ std::vector<Field> make_fields() {
              kRechargeNames, &Settings::energy_recharge),
       boolean("fzero_cx", "cockpit_view", A::Live, "add a cockpit view to the camera cycle in solo races",
               &Settings::cockpit_view),
-      boolean("fzero_cx", "cockpit_boost", A::Live, "sweep light past the canopy and widen the view on boost",
+      boolean("fzero_cx", "cockpit_boost", A::Live, "sweep light past the canopy and across the instruments on boost",
               &Settings::cockpit_boost),
       boolean("fzero_cx", "twist_road", A::Live, "enhance scenery, surfaces and lighting on all 26 race circuits and all 9 Story chapters",
               &Settings::twist_road),

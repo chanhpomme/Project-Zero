@@ -395,7 +395,7 @@ void Projector::boost_streaks(const GXPortCockpitBoost& boost, const VertexUnifo
         GpuVertex& p = verts[vertex(light)];
         const float offset = arc + width * (0.32f + 0.68f * u) * v;
         p.pos[0] = dir.x / fx + offset * nx * inv;
-        p.pos[1] = (0.15f * depth + dir.y) / fy + offset * ny * inv;
+        p.pos[1] = dir.y / fy + offset * ny * inv;
         p.pos[2] = -depth;
         p.tex[0][0] = u;
         p.tex[0][1] = v;
@@ -490,15 +490,21 @@ extern "C" void GXPortDrawCockpit(const GXPortCockpit* panel) {
   // Leave room for both side displays on narrow monitors, even under braking.
   const float room = std::clamp((panel->aspect - 1.39f) * 5.f, 0.f, 1.f);
   vu.posmtx[0][3] = -(0.012f + 0.020f * room) * panel->lean;
-  vu.posmtx[2][3] = (panel->surge < 0.f ? 0.014f : 0.006f + 0.004f * room) * panel->surge;
+  const float surge = (panel->surge < 0.f ? 0.014f : 0.006f + 0.004f * room) * panel->surge;
+  // Bring the interior eye forward 97 mm and down 12 mm. This keeps the
+  // near pillar ends outside the wider lens and the yoke below the speed readout.
+  vu.posmtx[1][3] = 0.012f;
+  vu.posmtx[2][3] = 0.097f + surge;
   for (int i = 0; i < 3; ++i) {
     vu.posmtx[i][i] = 1;
     vu.nrmmtx[i][0] = 1;
   }
-  // Preserve the instrument aspect on wide screens, and include both side
-  // displays on a 4:3 monitor. Wider views reveal the road outside the side rails.
-  vu.proj[0][2] = (focal / 524.5f) * std::min(1.0f, panel->aspect / 1.39f);
+  // Frame the interior in the lower third independently of the GX road
+  // camera. Shift the lens centre to 67% of screen height, keeping the
+  // same scale on both axes for the wheel, live displays and glass.
+  vu.proj[0][2] = (focal / 524.5f) * 0.53f;
   vu.proj[0][0] = vu.proj[0][2] / panel->aspect;
+  vu.proj[0][3] = 0.34f;
   // Reserve the near 6% of the depth range for the cockpit. The 35 mm
   // near plane lets the dashboard, live instruments and yoke occlude each other.
   vu.proj[1][0] = 0.94f;
@@ -508,6 +514,12 @@ extern "C" void GXPortDrawCockpit(const GXPortCockpit* panel) {
   projector.hud(*panel);
   projector.submit(vu);
   if (panel->boost_fx.power > 0) {
+    // The ribbons radiate from the road's vanishing point in screen space.
+    vu.posmtx[1][3] = 0.f;
+    vu.posmtx[2][3] = surge;
+    vu.proj[0][2] = focal / 524.5f;
+    vu.proj[0][0] = vu.proj[0][2] / panel->aspect;
+    vu.proj[0][3] = 0.f;
     projector.boost_streaks(panel->boost_fx, vu);
     projector.submit(vu, true);
   }

@@ -101,6 +101,10 @@ Enable **F-ZERO CX → Camera → Cockpit view** in the launcher or in-game menu
 once beyond GX's first-person view. Down returns to that view. With the default starting camera, two taps of
 Up enter the cockpit. The usual camera assignments still apply if the player remapped them.
 
+The cockpit uses GX's first-person seat, hill tracking and speed-dependent field of view.
+The interior has a separate lens that places the dashboard in the lower third of the picture.
+Switching between the two first-person views preserves the position of the road.
+
 Every machine shares the AX steering wheel, hub, lights and two paddles from `cockpit.cx`.
 The [shells](../MACHINES.md#cockpit-shells) in `fzero-cx/cockpits` supply the fixed dashboard,
 side rails, frame and glass. Each follows the selected machine and its paint. Garage builds
@@ -119,10 +123,10 @@ In Chapter 6 the left display shows the minimum speed for the current difficulty
 The segments beside the speedometer show the remaining margin up to 300 km/h above
 the minimum. They turn amber near the threshold and red at or below it.
 
-**F-ZERO CX → Camera → Boost effects** controls the boost pulse, speed streaks and extra
-field of view together. Each successful Y boost or dash plate sends a pulse from the wheel to
-the dashboard. The road widens by up to 5.5% over seven ticks and returns over eighteen ticks
-after boost ends. The instrument field of view stays fixed. Turning the option off keeps GX's normal boost zoom.
+**F-ZERO CX → Camera → Boost effects** controls the boost pulse and speed streaks.
+Each successful Y boost or dash plate sends a pulse from the wheel to the dashboard.
+The trails radiate from the centre of the road view. GX's normal boost zoom applies with
+either setting, while the instrument field of view stays fixed.
 
 - `main/camera.c` keeps a separate selection bit on the existing seat camera. GX sees its regular zoom
   index for effects, audio and memory card data. Camera transitions signal a cut to frame interpolation.

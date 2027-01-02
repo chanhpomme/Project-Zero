@@ -1556,7 +1556,7 @@ void SettingsUi::page_fzero_cx() {
   ImGui::EndDisabled();
   hint(cockpit_available_ ? "In solo races, press D-pad Up past first person to enter. Press Down to leave."
                           : "Install fzero-cx/cockpit.cx to use the cockpit camera.");
-  if (app_.cockpit_view) hint("Y and boost pads send light past the canopy and widen the view slightly.");
+  if (app_.cockpit_view) hint("Y and boost pads send light past the canopy and across the instruments.");
   if (changed) live_changed(before);
   if (columns) {
     ImGui::EndTable();

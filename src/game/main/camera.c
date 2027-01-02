@@ -657,7 +657,6 @@ void camera_set_view(u8 view) {
     f32 fovy;
     f32 aspect;
     f32 z_near;
-    f32 spread = 1.0f;
     MtxPtr prev_view_mtx;
     MtxPtr view_mtx;
     Vec* eye;
@@ -919,10 +918,7 @@ void camera_set_view(u8 view) {
     mathutil_mtx_copy(view_mtx, mathutil_scratch()->mtxb);
     view_frustum_load(frustum);
     /* port: the culling of drawn-only objects sees the widened picture (font.h; the game's frustum stays as it is) */
-    if (view == 0 && s_cx_cockpit_was_active && camera_cockpit_active()) {
-        spread += 0.055f * camera_cockpit_boost().power;
-    }
-    view_frustum_port_set_display(prog_port_wide_factor() * spread);
+    view_frustum_port_set_display(prog_port_wide_factor());
 
     /* Near plane from the field of view (degrees): 10 below 5, 5 below 15, 1 below 30, else 0.1; far plane 90000. */
     z_near = 0.1f;
@@ -946,13 +942,6 @@ void camera_set_view(u8 view) {
         }
     }
     prog_set_perspective(fovy, aspect, z_near, 90000.0f);
-    if (spread > 1.0f) {
-        /* Widen just the road by about three degrees. Keep GX's camera history, the frustum
-         * used for gameplay and prog_get_perspective (weather spawning) unchanged. */
-        g_gxutil_projection[1] /= spread;
-        g_gxutil_projection[3] /= spread;
-        GXSetProjectionv(g_gxutil_projection);
-    }
     /* Preserve the road projection before the screen effects switch to 2D.
      * The cockpit has a separate, fixed field of view. */
     if (view == 0) {
@@ -2629,16 +2618,12 @@ static void game_camera_exec(void* arg) {
             if (cockpit) {
                 camera_update_cockpit_motion(car, speed);
                 camera_update_cockpit_boost(flags, speed);
-                /* Sit at the pilot's eye immediately, even after a quick double tap. Aim five degrees
-                 * down to leave track visible above the dashboard, retaining the smoothed hill pitch. */
-                cam->eye_offset.y = height;
-                cam->eye_offset.z = distance;
-                cam->angle = (s16)(angle - 0x38E);
-            } else {
-                cam->eye_offset.y = cam->eye_offset.y + 0.15 * (height - cam->eye_offset.y);
-                cam->eye_offset.z = cam->eye_offset.z + 0.15 * (distance - cam->eye_offset.z);
-                cam->angle = (s16)(s32)(cam->angle + 0.15 * (angle - cam->angle));
             }
+            /* Both first-person views share row 0, including its hill tracking and boost FOV.
+             * The dashboard has its own projection and never steers the road camera. */
+            cam->eye_offset.y = cam->eye_offset.y + 0.15 * (height - cam->eye_offset.y);
+            cam->eye_offset.z = cam->eye_offset.z + 0.15 * (distance - cam->eye_offset.z);
+            cam->angle = (s16)(s32)(cam->angle + 0.15 * (angle - cam->angle));
 
             /* the orientation the camera turns toward: the direction the machine moves in (or a clamped
              * version of it while drifting), else the machine's own orientation; plus the yaw of
