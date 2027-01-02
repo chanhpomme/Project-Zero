@@ -210,6 +210,7 @@ static u8 venue_material(s32 course, const char* name, u16 slot, BOOL stage) {
 
     case 38: /* Canyon duel. RIVER01 also contains the sandstone river banks. */
         if (stage) break;
+        if (slot == 13 && strcmp(name, "IWA") == 0) return GX_PORT_CIRCUIT_BOULDER;
         if (starts(name, "SAN_SKY")) return GX_PORT_CIRCUIT_SKY;
         if (starts(name, "RIVER") && (slot == 9 || slot == 11)) return GX_PORT_CIRCUIT_WATER;
         if (slot == 5 && (starts(name, "SAN_GROUND") || starts(name, "RIVER") ||

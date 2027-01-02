@@ -38,7 +38,7 @@ vec3 cx_twist_charge(vec3 color, vec2 uv) {
   float rim = cx_road_line(border - 0.088, 0.038, max(pixel.x, 0.001));
   float halo = cx_road_peak(border * 2.9);
   if ((pu.stage[0].z & (1u << 30)) != 0u) {
-    vec3 gloss = cx_road_reflections(0.0, normalize(v_tc[6]), normalize(v_tc[5]));
+    vec3 gloss = cx_road_reflections(0.0, 0.16);
     return gloss * (0.25 / 255.0) * (1.0 - seam * detail);
   }
   vec3 panel = color * (1.0 - 0.48 * seam * detail);
@@ -80,7 +80,7 @@ vec3 cx_tunnel(vec3 base, vec2 uv, uint kind) {
     metal += (0.9 * strip + 0.1 * recess) * vec3(0.49, 0.91, 1.0);
   }
   if (kind == 20u && (pu.stage[0].z & (1u << 30)) != 0u)
-    metal = cx_road_reflections(worn, normalize(v_tc[6]), normalize(v_tc[5])) * (0.37 / 255.0);
+    metal = cx_road_reflections(worn, 0.31) * (0.37 / 255.0);
   else
     metal += vec3(0.48, 0.36, 0.24) * (lip * fade);
   return metal * (1.0 - 0.64 * seam * fade);
@@ -102,7 +102,7 @@ ivec3 cx_twist(ivec3 rgb, uint order) {
   // spans the full lane. Only the opaque substrate receives the mirror.
   if (material == 9u) color = cx_twist_charge(color, vec2(v_tc[1].x, v_tc[0].y));
   if (material == 19u && (order & (1u << 30)) != 0u)
-    color = cx_road_reflections(0.0, normalize(v_tc[6]), normalize(v_tc[5])) * (0.24 / 255.0);
+    color = cx_road_reflections(0.0, 0.16) * (0.24 / 255.0);
   if (material == 16u || material == 17u || material == 20u)
     color = cx_tunnel(color, v_tc[0].xy, material);
   return ivec3(round(clamp(color, 0.0, 1.0) * 255.0));

@@ -44,4 +44,10 @@ static inline BOOL cx_course_supported(s32 course) {
     return cx_course_mute_city(course) || cx_course_other(course);
 }
 
+/* The canyon has no mirror surfaces. Skip the whole deck capture there.
+ * The cockpit takes its own light sample from the driver's view. */
+static inline BOOL cx_course_mirror(s32 course) {
+    return course != 38 && cx_course_supported(course);
+}
+
 #endif

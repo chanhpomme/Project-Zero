@@ -98,6 +98,62 @@ vec3 cx_venue_sky(vec3 c, vec2 uv, vec3 ray, uint course) {
   return c;
 }
 
+// GX fades the course during transitions using a final colour multiply.
+// Retain it when replacing the older specular and emboss layers.
+vec3 cx_canyon_fade() {
+  uint last = clamp(pu.misc.x, 1u, 16u) - 1u;
+  return pu.stage[last].x == 0x8fe0fu ? vec3(pu.konst[2].rgb) / 255.0 : vec3(1.0);
+}
+
+// The single-stage IWA mesh rotates about its own origin. Build its
+// material in that frame. The cliff sectors share course coordinates.
+vec3 cx_sandstone(vec3 base, vec3 normal, vec2 uv) {
+  if ((pu.stage[0].z & (1u << 31)) == 0u) return base;
+  bool rolling = pu.misc.x == 1u || (pu.misc.x == 2u && pu.stage[1].x == 0x8fe0fu);
+  // Start with just the diffuse sheet and GX lighting.
+  base = texture(tex[1], uv).rgb * clamp(v_c0.rgb, 0.0, 1.0);
+  vec3 p = v_tc[7] * (rolling ? 16.0 : 1.0);
+  vec3 w = normal * normal;
+  w *= w;
+  w /= max(0.0001, w.x + w.y + w.z);
+  // Blend normals in a common frame. Steep walls and shelf tops need
+  // different projections to avoid smearing across the change of slope.
+  vec3 q = p * vec3(0.009, 0.018, 0.009);
+  vec4 x = texture(tex[7], q.zy);
+  vec4 y = texture(tex[7], q.xz);
+  vec4 z = texture(tex[7], q.xy);
+  vec4 rock = x * w.x + y * w.y + z * w.z;
+  vec3 slope = w.x * vec3(0, x.g - 0.5, x.r - 0.5)
+             + w.y * vec3(y.r - 0.5, 0, y.g - 0.5)
+             + w.z * vec3(z.r - 0.5, z.g - 0.5, 0);
+  vec4 sand = texture(tex[7], vec2(p.x + p.z * 0.63, p.y - p.z * 0.37) * 0.083);
+  float band = p.y * 0.065 + 0.002 * p.x + 0.003 * p.z;
+  float bed = band + 0.16 * sin(band * 2.8) + 0.66 * (rock.a - 0.55);
+  float width = max(fwidth(bed), 0.0001);
+  float seam = fract(bed + 0.5) - 0.5;
+  float split = cx_road_line(seam, 0.049, width);
+  float lip = cx_road_line(seam - 0.10, 0.055, width);
+  float ledge = (0.28 * lip - 0.47 * split) * (1.0 - smoothstep(0.06, 0.35, width));
+  vec3 n = normal + 1.65 * (slope - normal * dot(slope, normal));
+  n *= inversesqrt(max(dot(n, n), 1.0e-8));
+  vec3 sun = vec3(-0.49, 0.74, 0.46);
+  // Preserve the rotating boulders' original lighting. The cliffs receive
+  // diffuse skylight on upward-facing ledges. No view-dependent term.
+  float light = rolling ? 0.98 + 0.46 * dot(n - normal, sun)
+                        : 0.72 + 0.38 * max(dot(n, sun), 0.0) + 0.12 * n.y;
+  float strata = sin(bed * 1.57) * 0.095 + 0.055 * sin(bed * 7.3);
+  float grain = 0.47 * (rock.b - 0.5) + 0.37 * (sand.b - 0.5);
+  float relief = ledge * (rolling ? 0.34 : 0.75) + grain + 0.76 * (rock.a - 0.55) + 0.32 * (sand.a - 0.55);
+  // Iron oxide in the lower beds and lighter wind-scoured caps. Compress
+  // the baked contrast of the old sheet so the fresh relief reads at speed.
+  float value = cx_venue_luma(base);
+  vec3 mineral = mix(vec3(0.98, 0.83, 0.93), vec3(1.13, 1.15, 1.06),
+                     smoothstep(0.14, 0.63, value + strata + 0.45 * relief));
+  vec3 sandstone = mix(base, vec3(1.45, 0.86, 0.63) * (value * 0.52 + 0.18), 0.58);
+  float diffuse = max(0.32, light + strata + relief);
+  return sandstone * mineral * diffuse * smoothstep(0.0, 0.05, value) * cx_canyon_fade();
+}
+
 vec3 cx_venue_terrain(vec3 c, vec2 uv, vec3 ray, float rim, uint course) {
   float light = cx_venue_luma(c);
   if (course == 16u || course == 29u || course == 39u) {
@@ -113,21 +169,6 @@ vec3 cx_venue_terrain(vec3 c, vec2 uv, vec3 ray, float rim, uint course) {
   float stone = field.r - 0.5;
   float grain = field.g + field.b - 1.0;
   float scale = smoothstep(0.0, 0.22, light);
-  if (course == 38u) {
-    // Wind-eroded sedimentary beds. Measure elevation in model space so
-    // strata carry across the many UV islands of a cliff. Leave the black
-    // silhouette intact when the engine draws these meshes into rock shadows.
-    float bed = v_tc[7].y * 0.18 + stone * 0.47 + grain * 0.23;
-    float width = max(fwidth(bed), 0.0001);
-    float ridge = (cx_road_line(fract(bed + 0.5) - 0.5, 0.064, width) - 0.13)
-                  * (1.0 - smoothstep(0.13, 0.62, width));
-    vec3 mineral = vec3(1.0, 0.66, 0.34);
-    vec3 shade = mix(vec3(0.88, 0.95, 1.12), vec3(1.15, 1.12, 0.88), smoothstep(0.09, 0.58, light));
-    // The base already contains the GX emboss pass. Keep its relief and
-    // avoid sampling the diffuse sheet twice more for a second sharpen.
-    return c * shade + scale * (mineral * (0.19 * stone + 0.17 * grain + 0.081 * ridge)
-           + vec3(0.11, 0.17, 0.24) * rim);
-  }
   float fine = cx_venue_luma(texture(tex[1], uv).rgb - texture(tex[1], uv, 1.9).rgb);
   if (course == 44u) {
     // Lava shows through the fractured basalt where the source is hottest.
@@ -276,6 +317,7 @@ vec3 cx_venue_water(vec3 c, vec2 uv, float rim, vec3 ray, uint course) {
 vec3 cx_venue(vec3 base, vec2 uv, uint kind, uint course) {
   vec3 ray = v_tc[6] * inversesqrt(max(dot(v_tc[6], v_tc[6]), 1.0e-8));
   vec3 normal = v_tc[5] * inversesqrt(max(dot(v_tc[5], v_tc[5]), 1.0e-8));
+  if (course == 38u && kind == 27u) return clamp(cx_sandstone(base, normal, uv), 0.0, 1.0);
   float rim = 1.0 - min(1.0, abs(dot(ray, normal)));
   rim *= rim;
   vec3 colour;

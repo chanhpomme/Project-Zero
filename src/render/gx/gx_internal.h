@@ -199,8 +199,17 @@ void submit_draw(Backend* be, DrawCall& dc);
 void draw_with_reflections(Backend& be, const DrawCall& dc, bool replay);
 void reflection_view(Backend* be, GXPortTwistPhase phase, bool replay);
 void release_reflections(Backend* be);
+struct StaticMesh {
+  std::vector<GpuVertex> vertices;
+  std::vector<uint32_t> indices;
+  BufId buffer = 0;
+  void upload(Backend& be);
+};
+void refine_boulder(Backend& be, DrawCall& dc);
+void release_canyon(Backend* be);
 void release_blue_falcon();
 TexId create_weather_map(Backend& be);
+TexId create_canyon_map(Backend& be);
 TexId load_twist_image(const std::filesystem::path& path);
 void draw_cockpit_model(const GXPortCockpit& panel, VertexUniforms& vu);
 inline void vu_changed() { flush(); g.vu_version++; }

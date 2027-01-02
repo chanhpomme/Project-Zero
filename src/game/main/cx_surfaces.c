@@ -44,7 +44,7 @@ static const CircuitSurfaces s_circuits[] = {
     /* Story Mode. Leave canyon dust, mission gates, ice and the steelwork
      * below the casino glass in their GX passes. */
     [37] = {{22},                 {23},            {10, 11},                        {0},          6},
-    [38] = {{6, 9},               {0},             {10},                            {0},          0},
+    [38] = {{9},                  {0},             {10},                            {0},          0},
     [39] = {{0},                  {36},            {5},                             {0},          16},
     [40] = {{0},                  {0},             {3, 5},                          {0},          14},
     [41] = {{118},                {116},           {14, 64, 66},                    {65},         0},
@@ -86,6 +86,8 @@ u8 cx_surface_kind(s32 course, const char* name, u16 slot) {
                              strncmp(name, "POWER_UP", 8) == 0 || numbered_model(name, "POWERUP")))
         return GX_PORT_CIRCUIT_CHARGE;
     if (road) {
+        /* The canyon runouts use the same sandstone as the walls. */
+        if (course == 38 && slot == 6) return GX_PORT_CIRCUIT_TERRAIN;
         /* The mirror camera sits below the Grand Prix deck. Its braces
          * would otherwise occlude the towers and rails above the road. */
         if (course == 43 && slot == 5) return GX_PORT_TWIST_UNDERSIDE;

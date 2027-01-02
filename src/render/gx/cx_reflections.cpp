@@ -136,6 +136,8 @@ struct View {
     if (dc.vu->counts[2] != 0 && dc.vu->counts[2] != 4) return;  // machine, cockpit, effects
     const uint32_t order = dc.pu->stage[0][2];
     const uint32_t kind = (order & 255u) == 0x10u ? ((order >> 25) & 31u) : 0;
+    // Even in a manually opened mirror view Red Canyon has no receivers.
+    if (kind >= GX_PORT_CIRCUIT_DECK && (dc.pu->stage[1][2] >> 25) == 38) return;
     // The marker lenses and rail backings are untextured vertex-colour
     // geometry in StageDisp. Translucent objects must carry a course tag:
     // effects, HUD elements and unrelated texture bindings never enter here.

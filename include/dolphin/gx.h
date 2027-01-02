@@ -1333,7 +1333,9 @@ typedef enum GXPortTwistMaterial {
     GX_PORT_CIRCUIT_METAL = 28,
     GX_PORT_CIRCUIT_FACADE = 29,
     GX_PORT_CIRCUIT_LIGHT = 30,
-    GX_PORT_CIRCUIT_WATER = 31
+    GX_PORT_CIRCUIT_WATER = 31,
+    /* CPU mesh selection only. Uses TERRAIN in the five-bit shader field. */
+    GX_PORT_CIRCUIT_BOULDER = 32
 } GXPortTwistMaterial;
 int GXPortTwistRoadEnabled(void);
 void GXPortSetTwistMaterial(GXTexObj* obj, GXPortTwistMaterial material);

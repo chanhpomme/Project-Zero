@@ -187,6 +187,55 @@ void textured_tev(GXTexObj* obj) {
   GXSetTevOp(GX_TEVSTAGE0, GX_REPLACE);
 }
 
+// Red Canyon's cliff and road are separate draws sharing a boundary. Moving
+// just the four-texgen wall exposes the clear colour along the shoulder.
+void run_canyon_join_scene() {
+  ortho_2d();
+  // Give the wall depth headroom so the test only detects lateral gaps.
+  Mtx view = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 0.01f, -0.5f}};
+  GXLoadPosMtxImm(view, GX_PNMTX0);
+  render::set_twist_road(true);
+  begin_scene("canyon_join");
+  color_only_tev();
+  vtx_pos_clr_tex(true);
+  GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
+  GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
+  GXTexObj surface;
+  GXInitTexObj(&surface, g_rgba8, 4, 4, GX_TF_RGBA8, GX_REPEAT, GX_REPEAT, GX_FALSE);
+  textured_tev(&surface);
+  GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP1, GX_COLOR0A0);
+  for (auto coord : {GX_TEXCOORD1, GX_TEXCOORD2, GX_TEXCOORD3})
+    GXSetTexCoordGen(coord, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
+  for (bool wall : {true, false}) {
+    GXSetNumTexGens(wall ? 4 : 3);
+    GXPortSetCircuitMaterial(&surface, wall ? GX_PORT_CIRCUIT_TERRAIN : GX_PORT_CIRCUIT_DECK, 38);
+    GXLoadTexObj(&surface, GX_TEXMAP1);
+    GXBegin(GX_QUADS, GX_VTXFMT0, 4);
+    for (int i = 0; i < 4; ++i) {
+      GXPosition3f32((wall ? 80 : 320) + (i == 1 || i == 2 ? 240 : 0), i < 2 ? 60 : 420, -0.5f);
+      GXNormal3f32(0, 1, 0);
+      GXColor4u8(255, 255, 255, 255);
+      GXTexCoord2f32(0.625f, 0.625f);
+    }
+    GXEnd();
+  }
+  finish_frame();
+  bool covered = g_w >= 326 * g_scale_x && g_h >= 418 * g_scale && !g_img.empty();
+  for (int y = 62 * g_scale; covered && y < 418 * g_scale; ++y) {
+    for (int x = 314 * g_scale_x; x < 326 * g_scale_x; ++x) {
+      const auto* p = &g_img[((size_t)y * g_w + x) * 4];
+      if (p[0] == 10 && p[1] == 20 && p[2] == 30) covered = false;
+    }
+  }
+  check(covered, "no gap between canyon wall and road");
+  GXPortSetTwistMaterial(&surface, GX_PORT_TWIST_NONE);
+  GXLoadTexObj(&surface, GX_TEXMAP1);
+  render::set_twist_road(false);
+  color_only_tev();
+  vtx_pos_clr_tex(false);
+  ortho_2d();
+}
+
 // A lamp 10 units ahead, 1.25 above the eye. Its virtual image in the y=-1.5
 // plane is at y=-4.25, projecting to row 342. Move the camera across it and
 // check both positions, occlusion and the intermediate view on replay.
@@ -205,7 +254,7 @@ void run_reflection_scene() {
   const auto red = [](int x, int y) {
     return g_img[((size_t)(y * g_scale) * g_w + x * g_scale_x) * 4];
   };
-  const auto draw = [&](float x, bool tunnel = false, float v = 0.25f) {
+  const auto draw = [&](float x, bool tunnel = false, float v = 0.25f, float lamp = 0.0f, float u = 0.5f) {
     Mtx view = {{1, 0, 0, x}, {0, 1, 0, 0}, {0, 0, 1, 0}};
     GXPortInterpView(0, view);
     GXLoadPosMtxImm(view, GX_PNMTX0);
@@ -224,12 +273,12 @@ void run_reflection_scene() {
       GXNormal3f32(tunnel ? 0.4472f : 0, tunnel ? 0.8944f : 1, 0);
       GXColor4u8(255, 255, 255, 255);
       // Sample the polished face between the recessed copper panel joints.
-      GXTexCoord2f32(tunnel ? 0.436f : 0.5f, tunnel ? 0.375f : v);
+      GXTexCoord2f32(tunnel ? 0.436f : u, tunnel ? 0.375f : v);
     }
     GXEnd();
     color_only_tev();
     vtx_pos_clr_tex(false);
-    quad(-1.5f, 0.5f, 1.5f, 2, -10, GXColor{255, 0, 0, 255});
+    quad(lamp - 1.5f, 0.5f, lamp + 1.5f, 2, -10, GXColor{255, 0, 0, 255});
     GXPortTwistView(GX_PORT_TWIST_CITY);
     GXPortTwistView(GX_PORT_TWIST_TRANSLUCENT);
     GXPortInterpViewEnd();
@@ -293,15 +342,17 @@ void run_reflection_scene() {
   // repeat. Shift half a groove to test the raised copper face too.
   begin_scene("lightning_deck");
   draw(0, false, 0.25f - 0.5f / 24.0f);
+  const int copper = g_img.empty() ? -1 : red(320, 342);
   if (!g_img.empty()) {
-    check(red(320, 342) > red(240, 342) + 60, "copper deck resolves a real light");
+    check(copper > red(240, 342) + 60, "copper deck resolves a real light");
     check(red(240, 342) < 40, "no light outside its footprint");
-    check(groove > 10 && groove < red(320, 342) / 2, "recesses attenuate the same reflection");
+    check(groove > 10 && groove < copper / 2, "recesses attenuate the same reflection");
   }
   GXPortSetCircuitMaterial(&deck, GX_PORT_CIRCUIT_DECK, 35);
   begin_scene("plant_deck");
   draw(0);
-  if (!g_img.empty()) check(red(320, 342) > groove + 25, "changing just the archive selects Green Plant");
+  if (!g_img.empty())
+    check(red(320, 342) > groove && red(320, 342) < copper / 2, "composite scatters more light than copper");
   GXPortSetCircuitMaterial(&deck, GX_PORT_CIRCUIT_GRATE, 28);
   begin_scene("phantom_open");
   draw(0);
@@ -315,19 +366,53 @@ void run_reflection_scene() {
     draw(0);
     if (!g_img.empty()) check(red(320, 342) < 45, "no lamp across a Story cutout");
   }
+  // Move only the lamp. The same patches of asphalt and sandstone
+  // should retain all their diffuse detail under either lamp position.
+  GXInitTexObjData(&deck, g_rgba8);
+  for (auto kind : {GX_PORT_CIRCUIT_DECK, GX_PORT_CIRCUIT_TERRAIN}) {
+    GXPortSetCircuitMaterial(&deck, kind, 38);
+    begin_scene(kind == GX_PORT_CIRCUIT_DECK ? "canyon_road" : "canyon_rock");
+    draw(0);
+    if (g_img.empty()) continue;
+    const auto centre = red(320, 342), side = red(224, 342);
+    check(centre > 15 && side > 15, "dry surfaces remain visible");
+    expect(320, 210, 255, 0, 0, 2, "canyon lamp at centre");
+    draw(0, false, 0.25f, -3);
+    expect(224, 210, 255, 0, 0, 2, "canyon lamp moved");
+    if (!g_img.empty())
+      check(red(320, 342) == centre && red(224, 342) == side, "no lamp reflection on dry canyon surfaces");
+  }
   // Isolate the red lamp from each surface's own tint. The regular
   // test texture has a red ramp of up to 180 on the unlit deck.
   alignas(32) static uint8_t black[64] = {};
   for (int i = 0; i < 16; ++i) black[i * 2] = 255;
   GXInitTexObjData(&deck, black);
-  for (int id = 37; id <= 45; ++id) {
-    const bool glass = id == 39 || id == 45;
+  // Keep the lamp, camera and texture fixed. Sample the panels away from
+  // the expansion strips and centre joints at U=0.5. Mute City and Goroh
+  // have dedicated tests above.
+  for (int id : {5, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 21, 24, 25, 26, 27, 28, 29, 31, 32, 33, 34, 35,
+                 37, 39, 40, 41, 42, 43, 44, 45}) {
+    const bool glass = id == 16 || id == 28 || id == 29 || id == 39 || id == 45;
     GXPortSetCircuitMaterial(&deck, glass ? GX_PORT_CIRCUIT_GRATE : GX_PORT_CIRCUIT_DECK, id);
-    begin_scene(("story_lamp_" + std::to_string(id)).c_str());
-    draw(0, false, 0.317f);
+    begin_scene(("road_lamp_" + std::to_string(id)).c_str());
+    draw(0, false, 0.317f, 0, 0.31f);
     if (!g_img.empty()) {
-      check(red(320, 342) > red(240, 342) + 4, "Story surface reflects the actual lamp");
-      check(red(320, 290) < 50, "Story lamp stays below the horizon");
+      const int response = red(320, 342) - red(240, 342);
+      check(response > 4, "road responds to the actual lamp");
+      check(red(320, 290) < 50, "lamp stays below the horizon");
+      // Row 310 lies just outside the lamp's projected rectangle. Check
+      // the falloff relative to the peak so dimming alone cannot pass.
+      const int fringe = red(320, 310) - red(240, 310);
+      if (id == 25 || id == 26 || id == 32 || id == 40) {
+        check(response < 25, "dry road has no strong mirror image");
+        check(3 * fringe > response, "rough surfaces spread the light");
+      }
+      if (glass || id == 42) {
+        check(response > 60, "glass and rain retain the reflected lamp");
+        check(5 * fringe < response, "smooth surfaces keep a tight reflection");
+      }
+      if (id == 10 || id == 11 || id == 35 || id == 15 || id == 17 || id == 44)
+        check(response < 55, "composite and refractory steel soften highlights");
     }
   }
 
@@ -1557,6 +1642,7 @@ int main(int argc, char** argv) {
   } else {
     run_scenes();
     run_reflection_scene();
+    run_canyon_join_scene();
   }
   if (opengl && !post) run_other_thread_scene();
   if (g_samples > 1 && !post) run_edge_scenes();

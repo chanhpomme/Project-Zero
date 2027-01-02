@@ -24,7 +24,7 @@ float cx_road_peak(float d) {
 // The second draw adds only the specular component. The reflection camera
 // has the view orientation, with its eye mirrored about the nearest deck
 // tangent. At a bank or a crest the fragment's own virtual eye will differ.
-vec3 cx_road_reflections(float grain, vec3 ray, vec3 normal) {
+vec3 cx_road_reflections(float grain, float roughness) {
   vec3 p = v_charge.xyz;
   vec3 n = v_tc[4];
   if (((pu.stage[0].z >> 25) & 31u) == 20u) {
@@ -41,8 +41,11 @@ vec3 cx_road_reflections(float grain, vec3 ray, vec3 normal) {
   // infinite distance it is at uv. At the receiver it is at uv + travel.
   float receiverZ = max(1.0, pu.texsize[6].z - p.z);
   vec2 travel = projection.xy * (delta.xy + slope * delta.z) / receiverZ;
-  float cosine = clamp(abs(dot(ray, normal)), 0.0, 1.0);
-  float fresnel = 0.08 + 0.92 * pow(1.0 - cosine, 5.0);
+  // Use the same view-space normal for direction and Fresnel, including
+  // spans that share their vertex normals with the tunnel walls.
+  float cosine = clamp(abs(dot(p, n)) * inversesqrt(max(dot(p, p), 1.0e-12)), 0.0, 1.0);
+  float scatter = smoothstep(0.25, 1.0, roughness);
+  float fresnel = mix(0.08, 1.0 - 0.80 * scatter, pow(1.0 - cosine, 5.0));
 
   // Gather along the brushed metal's roughness lobe. For each sample,
   // reproject its own depth onto the ray before computing its weight.
@@ -50,14 +53,16 @@ vec3 cx_road_reflections(float grain, vec3 ray, vec3 normal) {
   // the ray crosses a gap between the rails or an edge of the skyline.
   vec2 axis = projection.xy * (n.xy + slope * n.z);
   axis *= inversesqrt(max(dot(axis, axis), 1.0e-6));
-  float radius = 0.023 + 0.025 * cosine;
+  // Calibrate the cone to Mute City's brushed steel at roughness 0.25.
+  // Broaden both axes for rough surfaces using the existing mip chain.
+  float radius = (0.023 + 0.025 * cosine) * (0.65 + 5.6 * roughness * roughness);
   uv += axis * (radius * 0.14 * grain);
   vec2 centre = uv + 0.5 * travel;
   vec2 extent = radius * axis + (dot(axis, travel) < 0.0 ? -0.5 : 0.5) * travel;
   // As the loop bends away, the same cone spans many more texels.
   // Filter between taps to avoid repeating the rails as a comb of lines.
   vec2 stepPixels = 0.1 * extent * vec2(textureSize(tex[6], 0));
-  float lod = clamp(log2(max(1.0, 0.72 * length(stepPixels))), 0.0, 3.0);
+  float lod = clamp(log2(max(1.0, 0.72 * length(stepPixels))) + 1.5 * scatter, 0.0, 3.0);
   vec3 sum = vec3(0.0);
   float weight = 0.0;
   for (int i = -10; i <= 10; i++) {
@@ -80,7 +85,8 @@ vec3 cx_road_reflections(float grain, vec3 ray, vec3 normal) {
   vec2 border = min(centre, 1.0 - centre);
   float cover = smoothstep(0.0, 0.05, min(border.x, border.y)) * smoothstep(0.0, 0.1, -reflected.z);
   if (cover < 1.0 && (pu.stage[0].z & (1u << 31)) != 0u) {
-    vec3 sky = cx_sky(reflect(ray, normal), 3.0);
+    // The distant panorama is in course space.
+    vec3 sky = cx_sky(reflect(normalize(v_tc[6]), normalize(v_tc[5])), 3.0);
     radiance = mix(sky * sky, radiance, cover);
   } else if ((pu.stage[0].z & (1u << 31)) == 0u) {
     // No panorama for this venue. Avoid dragging a clamped border pixel
@@ -93,7 +99,7 @@ vec3 cx_road_reflections(float grain, vec3 ray, vec3 normal) {
   return 255.0 * confidence * sqrt(radiance * fresnel) * (1.0 + 0.46 * grain);
 }
 
-vec3 cx_road_deck(vec3 colour, vec2 uv, vec2 p, vec2 fw, vec3 ray, vec3 normal) {
+vec3 cx_road_deck(vec3 colour, vec2 uv, vec2 p, vec2 fw) {
   // 25 openings between bright edge rails. Resolve the lengthwise webs even
   // when the transverse ribs have gone subpixel at the vanishing point.
   float x = mod(p.x - 26.5 + 4.5, 9.0) - 4.5;
@@ -121,7 +127,7 @@ vec3 cx_road_deck(vec3 colour, vec2 uv, vec2 p, vec2 fw, vec3 ray, vec3 normal) 
   vec3 top = vec3(19.0, 27.0, 36.0) + colour * vec3(0.09, 0.09, 0.10);
   colour = mix(steel, mix(well, top, face), openGrid);
   float film = mix(0.54, 0.072 + 0.41 * face, openGrid);
-  if (mirror) colour = cx_road_reflections(grain, ray, normal) * (film + 0.57 * light * slots);
+  if (mirror) colour = cx_road_reflections(grain, 0.25) * (film + 0.57 * light * slots);
   colour *= 1.0 - 0.69 * min(shade, 1.0) * slots;
   if (!mirror) colour += vec3(70.0, 85.0, 102.0) * light * slots;
 
@@ -175,7 +181,7 @@ ivec3 cx_road(ivec3 rgb, uint kind) {
   float sheen = 1.0 - abs(dot(ray, normal));
   vec3 colour = vec3(rgb);
   if (kind == 1u) {
-    colour = cx_road_deck(colour, uv, p, fw, ray, normal);
+    colour = cx_road_deck(colour, uv, p, fw);
   } else if (kind == 2u || kind == 3u) {
     colour = cx_road_kerb(colour, p, fw, sheen, kind == 3u);
   } else if (kind == 4u) {

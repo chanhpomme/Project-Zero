@@ -589,6 +589,12 @@ void flush() {
       }
     }
   }
+  // Only the detached IWA model can move. Cliff strips meet separate road
+  // and river meshes, so even a small offset can open either shoulder.
+  if ((order & 255u) == 0x10u && ((order >> 25) & 31u) == GX_PORT_CIRCUIT_TERRAIN &&
+      g.texmap[GX_TEXMAP1].twist_material == GX_PORT_CIRCUIT_BOULDER && (dc.pu->stage[1][2] >> 25) == 38 &&
+      rs.topology == Topology::Triangles && rs.z_update)
+    refine_boulder(*be, dc);
   submit_draw(be, dc);
   b.verts.clear();
   b.idx.clear();

@@ -33,10 +33,7 @@ constexpr uint32_t kStrafeLeft = 8, kStrafeRight = 16;
 // Lip centres of the four Race Edition nozzles, GX model space (+Z aft).
 constexpr float kJetX = 0.64685f, kJetY = 0.323f, kJetDy = 0.10774f, kJetZ = 1.82156f;
 
-struct Batch {
-  std::vector<GpuVertex> vertices;
-  std::vector<uint32_t> indices;
-  BufId buffer = 0;
+struct Batch : gx::StaticMesh {
   TexId textures[3] = {};
   uint32_t flags = 0;
 };
@@ -162,22 +159,6 @@ bool read_batch(std::istream& in, const std::vector<TexId>& images, Batch& b) {
          *std::max_element(b.indices.begin(), b.indices.end()) < group.vertices;
 }
 
-// Keep the CPU copy as well for the frame interpolation recorder and backends without static buffers.
-void upload_batch(Backend& be, Batch& b) {
-  const size_t vb = b.vertices.size() * sizeof(GpuVertex), ib = b.indices.size() * sizeof(uint32_t);
-  b.buffer = be.create_static_buffer(vb + ib);
-  if (!b.buffer) return;
-  auto* dest = static_cast<uint8_t*>(be.map_static_buffer(b.buffer));
-  if (!dest) {
-    be.destroy_static_buffer(b.buffer);
-    b.buffer = 0;
-    return;
-  }
-  std::memcpy(dest, b.vertices.data(), vb);
-  std::memcpy(dest + vb, b.indices.data(), ib);
-  be.finish_static_buffer(b.buffer);
-}
-
 bool read_model(Backend& be, std::ifstream& in, Model& model, const char* name) {
   char magic[4];
   uint32_t ni, nb;
@@ -202,7 +183,7 @@ bool read_model(Backend& be, std::ifstream& in, Model& model, const char* name) 
     // once the live instrument readouts are available for the reflection.
     std::stable_partition(model.batches.begin(), model.batches.end(), [](const Batch& b) { return b.flags & kBlend; });
   }
-  for (auto& b : model.batches) upload_batch(be, b);
+  for (auto& b : model.batches) b.upload(be);
   std::printf("F-ZERO CX: loaded %s (%zu triangles, %zu textures, %zu batches)\n", name, triangles, model.images.size(),
               model.batches.size());
   return true;
@@ -268,6 +249,22 @@ struct Thrust {
 
 }  // namespace
 
+// Keep the CPU copy as well for the frame interpolation recorder and backends without static buffers.
+void gx::StaticMesh::upload(Backend& be) {
+  const size_t vb = vertices.size() * sizeof(GpuVertex), ib = indices.size() * sizeof(uint32_t);
+  buffer = be.create_static_buffer(vb + ib);
+  if (!buffer) return;
+  auto* dest = static_cast<uint8_t*>(be.map_static_buffer(buffer));
+  if (!dest) {
+    be.destroy_static_buffer(buffer);
+    buffer = 0;
+    return;
+  }
+  std::memcpy(dest, vertices.data(), vb);
+  std::memcpy(dest + vb, indices.data(), ib);
+  be.finish_static_buffer(buffer);
+}
+
 void gx::release_blue_falcon() {
   falcon = {};
   cockpit = false;
@@ -276,12 +273,11 @@ void gx::release_blue_falcon() {
 }
 
 // Periodic relief shared by cloud banks, dust and rock strata. Build the
-// eight noise octaves once, including directional self-shadow at three
-// scales, instead of evaluating them for every sample of both cameras.
-TexId gx::create_weather_map(Backend& be) {
+// eight noise octaves once instead of evaluating them for every sample.
+static TexId relief_map(Backend& be, bool canyon) {
   constexpr int size = 1024, mask = size - 1;
   std::vector<float> height(size * size), fine(size * size);
-  uint32_t seed = 0x85745a59;
+  uint32_t seed = canyon ? 0x489e3225 : 0x85745a59;
   auto noise = [&] {
     seed = seed * 1664525u + 1013904223u;
     return float(seed >> 8) * (1.f / 16777216.f);
@@ -310,6 +306,52 @@ TexId gx::create_weather_map(Backend& be) {
   }
   std::vector<uint8_t> pixels(size * size * 4);
   auto byte = [](float x) { return (uint8_t)(255.f * std::clamp(x, 0.f, 1.f) + .5f); };
+  if (canyon) {
+    // Break the height field along irregular fault lines. Pack the tangent
+    // normal in RG, loose grain in B and larger-scale erosion in A. Linear
+    // mip filtering then flattens distant normals instead of sparkling.
+    // Fractures follow the boundaries between irregular cells. Warp with
+    // periodic noise and vary their depth to leave some deposits unbroken.
+    constexpr int cells = 8;
+    float sites[cells][cells][2];
+    for (auto& row : sites)
+      for (auto& site : row)
+        for (auto& coord : site) coord = .12f + noise() * .76f;
+    for (int i = 0; i < size * size; ++i) {
+      float stone = height[i] - .65f * fine[i];
+      float x = float(i % size) * cells / size + .22f * stone;
+      float y = float(i / size) * cells / size + .18f * height[(i + 317 * size) % (size * size)];
+      int tx = int(std::floor(x)), ty = int(std::floor(y));
+      float first = 8.f, second = 8.f;
+      for (int v = ty - 1; v <= ty + 1; ++v) {
+        for (int u = tx - 1; u <= tx + 1; ++u) {
+          const auto& site = sites[v & (cells - 1)][u & (cells - 1)];
+          float a = x - (u + site[0]), b = y - (v + site[1]);
+          float dist = a * a + b * b;
+          second = std::min(second, std::max(first, dist));
+          first = std::min(first, dist);
+        }
+      }
+      float seam = std::max(0.f, 1.f - (std::sqrt(second) - std::sqrt(first)) * 38.f);
+      seam *= std::clamp(.65f - 1.8f * stone, 0.f, 1.f);
+      float grit = std::clamp(.5f + 2.8f * fine[i] + .48f * (noise() - .5f), 0.f, 1.f);
+      pixels[4 * i + 2] = byte(grit);
+      pixels[4 * i + 3] = byte(.55f + .54f * stone - .68f * seam);
+      fine[i] = 4.f * stone - .95f * seam + .63f * grit;
+    }
+    height.swap(fine);
+    for (int y = 0; y < size; ++y) {
+      for (int x = 0; x < size; ++x) {
+        int i = y * size + x;
+        auto h = [&](int u, int v) { return height[(v & mask) * size + (u & mask)]; };
+        float u = h(x - 1, y) - h(x + 1, y), v = h(x, y - 1) - h(x, y + 1);
+        float inv = .5f / std::sqrt(u * u + v * v + .17f);
+        pixels[4 * i] = byte(.5f + u * inv);
+        pixels[4 * i + 1] = byte(.5f + v * inv);
+      }
+    }
+    return upload_mips(be, size, size, pixels.data());
+  }
   for (int y = 0; y < size; ++y) {
     for (int x = 0; x < size; ++x) {
       int i = y * size + x;
@@ -324,6 +366,9 @@ TexId gx::create_weather_map(Backend& be) {
   }
   return upload_mips(be, size, size, pixels.data());
 }
+
+TexId gx::create_weather_map(Backend& be) { return relief_map(be, false); }
+TexId gx::create_canyon_map(Backend& be) { return relief_map(be, true); }
 
 TexId gx::load_twist_image(const std::filesystem::path& path) {
   std::ifstream in(path, std::ios::binary | std::ios::ate);

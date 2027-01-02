@@ -48,8 +48,21 @@ struct CopyEntry {
 
 std::unordered_map<uint64_t, CacheEntry> g_cache;
 std::unordered_map<const void*, CopyEntry> g_copies;
-TexId twist_panorama = 0, twist_district = 0, weather = 0;
+TexId twist_panorama = 0, twist_district = 0, weather = 0, canyon = 0;
 std::vector<uint8_t> g_rgba;
+bool tried_canyon = false;
+
+bool canyon_surface(uint32_t course, uint32_t tag) {
+  return course == 38 && (tag == GX_PORT_CIRCUIT_DECK || tag == GX_PORT_CIRCUIT_GRATE ||
+                          tag == GX_PORT_CIRCUIT_TERRAIN);
+}
+
+void prepare_canyon() {
+  if (!tried_canyon && backend()) {
+    tried_canyon = true;
+    canyon = create_canyon_map(*backend());
+  }
+}
 
 constexpr uint64_t kEvictFrames = 600;  // unused for 10 seconds: free the GPU texture
 
@@ -295,7 +308,11 @@ void resolve_textures(DrawCall& dc, uint32_t used_maps) {
       dc.tex[7] = tag == GX_PORT_TWIST_DISTRICT ? twist_district : twist_panorama;
       dc.samp[7].min_filter = GX_LIN_MIP_LIN;
       dc.samp[7].max_lod = kLodNoClamp;
-      if (tag == GX_PORT_CIRCUIT_SKY || tag == GX_PORT_CIRCUIT_TERRAIN) {
+      if (canyon_surface(dc.pu->stage[1][2] >> 25, tag)) {
+        dc.tex[7] = canyon;
+        dc.samp[7].wrap_s = dc.samp[7].wrap_t = GX_REPEAT;
+        dc.samp[7].max_aniso = GX_ANISO_4;
+      } else if (tag == GX_PORT_CIRCUIT_SKY || tag == GX_PORT_CIRCUIT_TERRAIN) {
         dc.tex[7] = weather;
         dc.samp[7].wrap_s = dc.samp[7].wrap_t = GX_REPEAT;
       } else if (tag == GX_PORT_TWIST_DISTRICT) {
@@ -373,16 +390,19 @@ void destroy_all_textures() {
   interp::drop_recordings();  // they draw with these textures
   Backend* be = backend();
   release_reflections(be);
+  release_canyon(be);
   if (be) {
     if (twist_panorama) be->destroy_texture(twist_panorama);
     if (twist_district) be->destroy_texture(twist_district);
     if (weather) be->destroy_texture(weather);
+    if (canyon) be->destroy_texture(canyon);
     for (auto& [k, e] : g_cache)
       if (e.id) be->destroy_texture(e.id);
     for (auto& [k, c] : g_copies)
       if (c.id) be->destroy_texture(c.id);
   }
-  twist_panorama = twist_district = weather = 0;
+  twist_panorama = twist_district = weather = canyon = 0;
+  tried_canyon = false;
   g_cache.clear();
   g_copies.clear();
 }
@@ -650,7 +670,8 @@ bool twist_road = false;
 // avdisp uses map 1 for the first layer. Keep its tag in bits 25..29 and art availability in bit 31,
 // so deferred draws and interpolation retain the material of the texture they actually sample.
 void update_twist_material() {
-  const uint32_t tag = twist_road && g.texmap_loaded[GX_TEXMAP1] ? g.texmap[GX_TEXMAP1].twist_material : 0;
+  const uint32_t material = twist_road && g.texmap_loaded[GX_TEXMAP1] ? g.texmap[GX_TEXMAP1].twist_material : 0;
+  const uint32_t tag = material == GX_PORT_CIRCUIT_BOULDER ? GX_PORT_CIRCUIT_TERRAIN : material;
   const uint32_t course = tag >= GX_PORT_CIRCUIT_DECK ? g.texmap[GX_TEXMAP1].circuit : 0u;
   // The Story Grand Prix sees the same distant Mute City beyond the
   // reflected view. Its near field still comes from its own stage.
@@ -661,7 +682,9 @@ void update_twist_material() {
                                            tag == GX_PORT_TWIST_METAL || tag == GX_PORT_TWIST_CHARGE ||
                                            tag == GX_PORT_TWIST_GRATE || tag == GX_PORT_TWIST_CHARGE_BASE ||
                                            (tag >= GX_PORT_TWIST_SKY && tag <= GX_PORT_TWIST_GROUND));
-  const bool relief = weather && (tag == GX_PORT_CIRCUIT_SKY || tag == GX_PORT_CIRCUIT_TERRAIN);
+  const bool stone = canyon_surface(course, tag);
+  if (stone) prepare_canyon();  // also covers enabling CX during a race
+  const bool relief = stone ? canyon != 0 : weather && (tag == GX_PORT_CIRCUIT_SKY || tag == GX_PORT_CIRCUIT_TERRAIN);
   const bool has_art = panorama || relief || (tag == GX_PORT_TWIST_DISTRICT && twist_district);
   pu_set(order, (order & ((1u << 25) - 1)) | ((tag & 31u) << 25) | (has_art ? 1u << 31 : 0u));
   // Stage 1's spare bits travel with this draw even when another view or
@@ -724,6 +747,7 @@ void GXPortSetTwistMaterial(GXTexObj* obj, GXPortTwistMaterial material) {
 
 void GXPortSetCircuitMaterial(GXTexObj* obj, u8 kind, u8 course) {
   if (!obj) return;
+  if (twist_road && canyon_surface(course, kind)) prepare_canyon();
   tobj(obj)->twist_material = kind;
   tobj(obj)->circuit = course;
 }

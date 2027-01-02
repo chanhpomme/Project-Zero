@@ -36,9 +36,9 @@ works in each playable chapter. Press D-pad Up twice from the normal chase view.
 | Chapter | Details to look for |
 |---|---|
 | 1 · Captain Falcon Trains | Emerald simulator towers, polished grating and open panels beneath the capsules |
-| 2 · Goroh | Layered red sandstone, riverbanks, broken clouds and dry, granular pavement beneath the falling rocks |
+| 2 · Goroh | Fractured sandstone cliffs, chipped falling boulders and dry asphalt with worn yellow markings and dusty edges |
 | 3 · High Stakes in Mute City | Gold and violet casino lighting, marquee reflections and diamond-cut glass with visible trusses below |
-| 4 · Challenge of the Bloody Chain | Lit office floors along the quay and expansion joints across the highway |
+| 4 · Challenge of the Bloody Chain | Lit office floors along the quay and expansion joints across the dry highway |
 | 5 · Save Jody! | Ribbed tunnel sleeves, amber wall lights and blue accents around the reactor gates |
 | 6 · Black Shadow's Trap | Rain on blacktop, warm industrial lighting, wet guardrails and cool shadows over Port Town |
 | 7 · The F-ZERO Grand Prix | Mute City skyline and towers, a separate starting grid and steel decking |
@@ -67,6 +67,16 @@ coordinates for the cuts so the animation stays under the glass.
 A filtered 1024 × 1024 texture supplies sky and terrain detail. The renderer
 generates it once and reuses it across views.
 
+Red Canyon (Story chapter 2, course 38) skips the road mirror. A separate
+1024 × 1024 map stores surface normals, grit and fractures. The road uses
+course coordinates for the aggregate and follows the painted lanes for wear.
+Sandstone detail wraps around the cliffs and turns with each falling rock.
+Cliffs, shoulders and riverbanks meet across separate draws. Their vertices
+stay at the original positions so the seams stay closed on both sides.
+Only the detached `IWA` boulder gets a subdivided, cached mesh in
+`cx_canyon.cpp`. The original rock bodies still control collisions and
+timing. The river and cockpit glass keep their own shading.
+
 The [reflection pass](TWIST_ROAD.md#rendering) reprojects visible lamps,
 barriers and scenery using the nearest road tangent, surface normals and
 depth. Perforations use the original opacity. A single reflected view
@@ -75,7 +85,45 @@ capture. Geometry the game culled cannot appear in the mirror. Mute City
 has its own distant panorama. The other courses use the scene in each
 view and light the cockpit from the driver's actual surroundings.
 
+### Road lighting
+
+The finish in `cx_circuits.glsl` controls both the strength and the spread
+of reflected light. Rough panels scatter the light over a wider area and
+show less glare at grazing angles. The shader uses the same 21 samples
+and mip levels for all finishes. It limits the added light per colour channel
+to preserve bright markings. A groove darkens both the surface and its
+reflection. Its bevel inherits the finish of the surrounding panel.
+
+| Surface | Where to check it | Expected appearance |
+|---|---|---|
+| Dry asphalt and rock | Goroh | No road mirror, even beside the river |
+| Matte ceramic, graphite and highway aggregate | Sand Ocean, Outer Space, chapter 4 | Broad, faint highlights with visible grit and panel lines |
+| Composite and heat-treated steel | Green Plant, Fire Field, chapter 8 | Soft patches of foliage or lava colour |
+| Machined or grooved metal | Port Town, Cosmo Terminal, Aeropolis, chapter 5 | Soft reflections interrupted by channels and panel joints |
+| Copper and polished steel | Lightning, Mute City, chapters 1 and 7 | Stronger highlights on raised faces, darker recesses and open grating |
+| Glaze and glass | Big Blue, Casino Palace, Phantom Road, chapters 3 and 9, recharge panels | More distinct light shapes, with the original transparency and animations |
+| Rain | Chapter 6 | Sharper reflections in the water film, softer patches over rough aggregate |
+
+The two highways use different finishes. Only chapter 6 varies the water
+film with the asphalt texture coordinates. In the Serial Gaps tunnel,
+the reflected direction and the viewing angle for the Fresnel effect both
+use the flat floor normal, even at the join with the curved walls.
+
 ## Verification
+
+The road lighting comparison used four matching 16∶9 captures per camera
+in the opening section of every course, with Enhanced circuits enabled
+before and after the change. All 32,875 recorded chase states and 32,875
+cockpit states matched. The capture build skipped rendering the menus.
+The `render_gx_scene` and `render_gx_scene_gl` tests compare the light at
+the centre and just outside a reflected lamp against an unlit patch at
+the same distance. This checks both the strength and width of the highlight.
+
+The packaged macOS build averaged 59.94 fps during a 450-frame cockpit
+sample in chapter 6 on an M2 Max at 1920 × 1080 with Vulkan, VSync,
+2× internal scale, 4× MSAA, FXAA and very high shadows. The 99th percentile
+was 17.02 ms and the longest interval was 17.17 ms. This measurement
+excludes loading, shader compilation and the countdown.
 
 The 23 additional stages were checked against their game archives, including
 the split and overlapping course objects. The hardware pass placed 22,885
@@ -109,6 +157,18 @@ across original and enhanced scenery, including the opening demo.
 and checks that the camera releases and the chapter selector returns.
 The Vulkan and OpenGL cockpit tests also check the Chapter 5 route
 indicator and the Chapter 6 speed warning.
+
+For the Red Canyon update, moving a test lamp left the asphalt and rock
+samples unchanged on both renderers. The `canyon_join` scene checks for
+exposed background pixels along the entire join between a four-texgen
+wall and a separately drawn road. In a separate 16∶9 capture run, all
+1,823 recorded states per camera matched the previous build. All five
+chase-view frames captured with Enhanced circuits off were byte-identical.
+The packaged update averaged 59.94 fps during a 600-frame cockpit sample
+at 1920 × 1080 on the M2 Max with Vulkan, VSync, 2× internal scale, 4× MSAA,
+FXAA and very high shadows. The 99th percentile was 17.00 ms and the longest
+interval was 17.20 ms. The sample covers the opening 10 seconds after the
+camera change and excludes loading and shader compilation.
 
 On an Apple M2 Max, a private Vulkan test build skipped drawing the menus
 and rendered every frame from before the start. With 2× internal scale,

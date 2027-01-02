@@ -611,13 +611,13 @@ GAME_EVENT_WRAPPER(game_event_bg_update, bg_update)
 GAME_EVENT_WRAPPER(game_event_fog_main, screen_fog_set)
 static void game_event_stage_draw(void* arg) {
     (void)arg;
-    if (cx_course_supported(stage_get_course()) && GXPortTwistRoadEnabled()) GXPortTwistView(GX_PORT_TWIST_BEGIN);
+    if (cx_course_mirror(stage_get_course()) && GXPortTwistRoadEnabled()) GXPortTwistView(GX_PORT_TWIST_BEGIN);
     stage_draw_mesh_objects();
 }
 
 static void game_event_bg_draw(void* arg) {
     (void)arg;
-    BOOL reflect = cx_course_supported(stage_get_course()) && GXPortTwistRoadEnabled();
+    BOOL reflect = cx_course_mirror(stage_get_course()) && GXPortTwistRoadEnabled();
     if (reflect) GXPortTwistView(GX_PORT_TWIST_CITY);
     bg_draw();
     if (reflect) GXPortTwistView(GX_PORT_TWIST_TRANSLUCENT);
@@ -626,7 +626,7 @@ static void game_event_bg_draw(void* arg) {
 static void game_event_sprite_order_draw(void* arg) {
     (void)arg;
     sprite_order_draw(); /* includes the luminous tubes and window glass */
-    if (cx_course_supported(stage_get_course()) && GXPortTwistRoadEnabled()) GXPortTwistView(GX_PORT_TWIST_RESOLVE);
+    if (cx_course_mirror(stage_get_course()) && GXPortTwistRoadEnabled()) GXPortTwistView(GX_PORT_TWIST_RESOLVE);
 }
 
 GAME_EVENT_WRAPPER(game_event_phys_draw, phys_draw)
