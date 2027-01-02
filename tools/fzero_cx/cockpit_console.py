@@ -26,6 +26,14 @@ def _socket(m, mat, outside, opening, centre, trim):
             shade = (cy-y) / (120 if side else 48)
             return min(height, 8) + max(0, thickness) * (1.3+.64*shade)
 
+        if m.cabin:
+            heavy = m.cabin.style in ('tank','fork')
+            if t == .55:
+                finish = mat.TITANIUM if heavy else mat.BODY
+            elif t == .125 or t == .69:
+                finish = mat.BODY if heavy else mat.INLAY
+            elif t == .63:
+                finish = mat.INLAY if heavy else mat.SHELL
         ring = [m.vertex(x + t*(u-x), y + t*(v-y), relief(y))
                 for (x, y), (u, v) in zip(outside, opening)]
         if previous:
@@ -121,6 +129,18 @@ def _cowl(m, mat):
         (543, 607), (570, 604), (598, 601), (608, 598),
         (640, 579), (647, 576), (655, 575), (750, 575),
     ]
+    if m.cabin:
+        # Rake the centre hood independently of the speedometer glass. The
+        # meter retains its depth and angle so the column can pitch freely.
+        shoulders = {
+            'tank':  [(461,637),(476,610),(509,597),(570,597),(607,597)],
+            'blade': [(488,650),(534,619),(590,596),(608,591)],
+            'fork':  [(467,652),(472,610),(490,587),(525,586),(576,596),(608,596)],
+            'oval':  [(472,650),(490,631),(522,616),(565,606),(597,601),(608,598)],
+            'wedge': [(509,614),(586,614),(608,598)],
+            'wing':  [(540,630),(575,626),(608,598)],
+        }
+        sections[8:16] = shoulders[m.cabin.style]
     # Each moulding has a front and side profile (drop, relief, finish).
     # Sharing the shoulder vertices keeps the rounded corner closed on lean.
     profile = [
@@ -167,6 +187,13 @@ def _cowl(m, mat):
             for i, (_, _, finish, *_) in enumerate(profile[1:]):
                 if x > 458:
                     finish = mat.TITANIUM if i <= 2 else mat.SHELL if i <= 8 else mat.RECESS
+                if m.cabin:
+                    if i in (5, 6, 7, 14, 15):
+                        finish = mat.BODY
+                    if i in (4, 17):
+                        finish = mat.INLAY
+                    if i in (19, 20, 21) and x <= 458:
+                        finish = mat.TITANIUM if m.cabin.style in ('tank','blade') else mat.BODY
                 m.band(finish, previous[i:i+2], ring[i:i+2])
         else:
             lip = list(reversed(_sill(m, mat, ring, profile)))
@@ -241,6 +268,19 @@ def _wing(m, mat):
                (404,793), (357,952), (343,967), (47,1005), (18,979)]
     opening = [(55,957), (111,844), (114,839), (365,798), (370,800),
                (382,812), (345,943), (332,955), (79,986), (57,964)]
+    if m.cabin:
+        # Vary the load-bearing case while preserving the ten LCD vertices
+        # and mounting holes. Long cheek plates on the heavy machines, slim
+        # tapered pods on the winged ones, rounded shoulders on bubble canopies.
+        if m.cabin.style in ('tank','fork'):
+            outside = [(-3,956),(65,829),(80,820),(396,772),(404,776),
+                       (408,804),(366,960),(349,979),(19,1014),(-4,1005)]
+        elif m.cabin.style == 'oval':
+            outside = [(13,953),(69,851),(105,824),(369,776),(394,780),
+                       (403,806),(358,949),(339,968),(66,1011),(26,1002)]
+        elif m.cabin.style in ('blade','wing'):
+            outside = [(2,975),(85,835),(95,828),(390,775),(401,779),
+                       (404,792),(355,948),(347,963),(37,1007),(5,988)]
     _socket(m, mat, outside, opening, (223,889), mat.CARBON)
     for x, y, radius in [(46,974,9), (92,840,8), (385,791,8)]:
         m.bolt(x, y, radius, 8 + 8.2*(1.3+.64*(889-y)/120), .88, segments=8)
@@ -259,6 +299,8 @@ def _wing(m, mat):
         if previous:
             for i in range(len(ring)-1):
                 finish = mat.RECESS if i >= 5 else mat.TITANIUM if i == 1 else mat.SHELL
+                if m.cabin and i == 2:
+                    finish = mat.BODY
                 m.band(finish, previous[i:i+2], ring[i:i+2])
         previous = ring
 

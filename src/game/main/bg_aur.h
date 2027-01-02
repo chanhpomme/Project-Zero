@@ -95,6 +95,7 @@ typedef struct MachineMapCell {
 s32 jpeg_decode_image(const void* jpeg, s32 mode, void* out0, void* out1, void* out2, void* work);
 void machine_color_set_custom(CustomMachine* machine);
 u32 machine_color_get_default(s16 row, s16 variant);
+u32 machine_color_resolve(s16 part, s16 row, s16 variant);
 void machine_color_begin(s16 part, s16 row);
 void machine_color_end(void);
 s32 machine_color_get_component(u32 color, s16 index);

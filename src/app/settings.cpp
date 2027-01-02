@@ -97,6 +97,10 @@ std::vector<Field> make_fields() {
              kWhenNotInFrontNames, &Settings::when_not_in_front),
       boolean("fzero_cx", "blue_falcon_2026", A::Restart, "use the 2026 Blue Falcon in place of the original model",
               &Settings::blue_falcon_2026),
+      boolean("fzero_cx", "enhanced_machines", A::Restart, "load local race models for the other 40 machines",
+              &Settings::enhanced_machines),
+      boolean("fzero_cx", "enhanced_pilots", A::Live, "refine pilot models, costume materials and race portraits",
+              &Settings::enhanced_pilots),
       boolean("fzero_cx", "falcon_acceleration", A::Live, "use CX exhaust outside boost (0 keeps GX exhaust)",
               &Settings::falcon_acceleration),
       boolean("fzero_cx", "falcon_boost", A::Live, "use CX halos and trails during boost (0 keeps GX boost)",
@@ -482,6 +486,8 @@ Settings from_text(const std::string& text, std::vector<std::string>* warnings) 
   Settings s;
   int file_version = 0;
   bool has_hud_position = false;
+  bool has_pilots = false;
+  bool has_machines = false;
   auto warn = [&](const std::string& w) {
     if (warnings) warnings->push_back(w);
   };
@@ -500,6 +506,8 @@ Settings from_text(const std::string& text, std::vector<std::string>* warnings) 
     switch (f->kind) {
       case Field::kBool:
         ok = parse_bool(e.value, s.*f->b);
+        if (f->b == &Settings::enhanced_pilots) has_pilots = true;
+        if (f->b == &Settings::enhanced_machines) has_machines = true;
         break;
       case Field::kInt:
         ok = parse_int(e.value, s.*f->i);
@@ -534,6 +542,9 @@ Settings from_text(const std::string& text, std::vector<std::string>* warnings) 
   if (file_version > kVersion)
     warn("settings: the file was written by a newer version (" + std::to_string(file_version) +
          "); its unknown keys are kept");
+  // Older saves used the machine switch for Captain Falcon's costume.
+  if (!has_pilots) s.enhanced_pilots = s.blue_falcon_2026;
+  if (!has_machines) s.enhanced_machines = s.blue_falcon_2026;
   migrate(file_version, s, has_hud_position);
   validate(s);
   return s;

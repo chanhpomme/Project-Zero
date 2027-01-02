@@ -27,21 +27,27 @@ pilots: [menus](menus.md); the GX calls: [RENDERER](../RENDERER.md).
 - **HUD faces** (main/face.c): the pilot faces next to the first six placings in the race HUD, in the races that show
   them (see below).
 
-## Captain Falcon with Blue Falcon 2026
+## Enhanced pilots
 
-The [Blue Falcon 2026 setting](../SETTINGS.md) also upgrades Captain Falcon on Machine Settings and
-other screens that draw his high-detail model. The full and `_3000` sets share the costume layout.
-The smaller multiplayer models, race HUD portraits and recorded movies keep their original appearance.
+The [Enhanced pilots setting](../SETTINGS.md) applies live to the 45 real-time character models,
+including the members of shared crews and the interviewer. It also covers the smaller detail sets
+and the 3D portraits on the race HUD. Recorded movies and flat artwork stay unchanged.
 
-`rob_draw_ex` passes the active costume's texture addresses to GX for the duration of the pilot and
-accessory draws. `cx_pilot.cpp` uses the image on texture map 1 to identify each material. It transforms
-vertices with their individual bone matrices, subdivides the posed triangles, and curves the shared
-interior edges. Open boundaries stay straight to meet adjacent meshes. The bevels on the cuffs and
-greaves follow strips cut from the posed surface at fixed texture coordinates.
+`rob_draw_ex` and `face_disp` bind the current costume's texture addresses for the duration of a
+pilot or portrait draw. Each row of `s_pilot_finishes` in `rob.c` maps the texture slots for one
+character. The full and `_3000` models share a layout. The other sets and the portraits have their
+own layouts. The active colour variant supplies the actual images. Unrecognised layouts, props
+and effect layers keep their usual GX rendering.
 
-`cx_pilot` in `cx_material.glsl` uses the selected costume's textures for the suit, crest and armor.
-The game continues to animate the eyes, mouth, hands and collar. Turning off Blue Falcon 2026 and
-restarting restores the original pilot and machine together.
+`cx_pilot.cpp` uses the image on texture map 1 to identify each material. It transforms vertices
+with their individual bone matrices, subdivides the posed triangles and curves shared interior
+edges. Open boundaries stay straight to meet adjacent meshes. Captain Falcon's high-detail sets
+also have raised cuffs and greaves cut from the posed surface at fixed texture coordinates.
+
+In `cx_material.glsl`, `cx_pilot` handles Falcon's custom panels. The other finishes use
+`cx_costume` after the original GX colour calculation, so facial animation, costume colours and
+damage flashes still come from the game. Fine surface relief fades with distance. Portraits use
+a lighter touch to keep the faces readable at HUD size.
 
 ## Main structures
 

@@ -1466,7 +1466,7 @@ void SettingsUi::page_fzero_cx() {
   ImGui::Checkbox("Blue Falcon 2026", &app_.blue_falcon_2026);
   tag("fzero_cx.blue_falcon_2026");
   restart_note("fzero_cx", "blue_falcon_2026");
-  hint("Detailed bodywork, reactive exhaust and an upgraded Captain Falcon model in the menus.");
+  hint("Detailed bodywork, race-worn paint and reactor lights that respond to thrust.");
   if (!blue_falcon_available_) {
     ImGui::PushStyleColor(ImGuiCol_Text, kWarn);
     ImGui::TextWrapped("The game will use the original Blue Falcon until fzero-cx/blue-falcon.cx is installed.");
@@ -1483,11 +1483,21 @@ void SettingsUi::page_fzero_cx() {
   };
   if (columns) draw_preview();
   ImGui::Spacing();
-  hint(app_.blue_falcon_2026 ? "Uncheck Blue Falcon 2026 to restore the original machine, exhaust and pilot."
+  hint(app_.blue_falcon_2026 ? "Uncheck Blue Falcon 2026 to restore the original machine and exhaust."
                              : "Enable Blue Falcon 2026 to adjust its appearance.");
 
   const Settings before = app_;
   bool changed = false;
+  ImGui::Spacing();
+  ImGui::Checkbox("Enhanced machines", &app_.enhanced_machines);
+  tag("fzero_cx.enhanced_machines");
+  restart_note("fzero_cx", "enhanced_machines");
+  hint("Load detailed bodies, paint and engines for the other 40 machines and all 75 Garage parts. Missing models use the original graphics.");
+  ImGui::Spacing();
+  ImGui::SeparatorText("Pilots");
+  changed |= ImGui::Checkbox("Enhanced pilots", &app_.enhanced_pilots);
+  tag("fzero_cx.enhanced_pilots");
+  hint("Smooth the animated models and add detail to armor, fabric, hair and race portraits.");
   ImGui::Spacing();
   ImGui::SeparatorText("Courses");
   changed |= ImGui::Checkbox("Enhanced circuits", &app_.twist_road);
@@ -1496,12 +1506,12 @@ void SettingsUi::page_fzero_cx() {
   if (columns) ImGui::TableNextColumn();
 
   ImGui::SeparatorText("Reactor effects");
-  hint("Uncheck either effect to use the original GX exhaust with the 2026 model.");
+  hint("Uncheck either effect to use the original GX exhaust on upgraded machines.");
   ImGui::Spacing();
-  ImGui::BeginDisabled(!app_.blue_falcon_2026);
+  ImGui::BeginDisabled(!app_.blue_falcon_2026 && !app_.enhanced_machines);
   changed |= ImGui::Checkbox("Acceleration", &app_.falcon_acceleration);
   tag("fzero_cx.falcon_acceleration");
-  hint("Four plasma jets blend into twin halos as you accelerate.");
+  hint("Plasma jets brighten at each engine outlet as you accelerate.");
   ImGui::Spacing();
   changed |= ImGui::Checkbox("Boost (Y)", &app_.falcon_boost);
   tag("fzero_cx.falcon_boost");
@@ -1916,6 +1926,7 @@ void apply_picture_options(const Settings& s) {
 }
 
 void apply_cx_options(const Settings& s) {
+  render::set_enhanced_pilots(s.enhanced_pilots);
   render::set_twist_road(s.twist_road, fzgx::cx_asset_dir());
   render::set_cockpit_view(s.cockpit_view, fzgx::cx_asset_dir() / "cockpit.cx", s.cockpit_boost);
   render::set_blue_falcon_options({.acceleration = s.falcon_acceleration, .boost = s.falcon_boost});

@@ -2104,7 +2104,7 @@ s32 hud_bomb_frames(void) {
  * steering response, trigger mapping and accelerator/brake limits. */
 void hud_draw_cockpit(void) {
     s16 target = camera_get_current_target();
-    const Car* car;
+    Car* car;
     const CarCourse* course;
     BOOL throttle;
     GXPortCockpit panel = {0};
@@ -2119,7 +2119,24 @@ void hud_draw_cockpit(void) {
     course = car->course;
     panel.aspect = prog_get_aspect() * prog_port_wide_factor();
     const SelMachineModel* model = car_model_get((s8)target);
-    if (model && model->machine == SEL_MACHINE_DEFAULT) {
+    panel.shell_id = SEL_MACHINE_DEFAULT;
+    if (model && (model->flags & SEL_MACHINE_MODEL_FLAG_PARTS)) {
+        /* Garage slots are player indices, not chassis IDs. Follow the actual
+         * cockpit module and its paint, just like the exterior material callback. */
+        if (car->machine >= CAR_CUSTOM_MACHINE_BASE && car->machine < CAR_CUSTOM_MACHINE_BASE + GAME_CUSTOM_MACHINE_NUM) {
+            const CustomMachine* custom = car_get_custom_machine(car);
+            const u32 parts = CUSTOM_MACHINE_FLAG_VALID | CUSTOM_MACHINE_FLAG_PARTS;
+            if (custom && (custom->flags & parts) == parts) {
+                const CustomMachinePart* seat = &custom->parts[1];
+                int index = seat->part_id - CARDATA_PART_NUM;
+                if (index >= 0 && index < CARDATA_PART_NUM) {
+                    panel.shell_id = SEL_MACHINE_NUM + index;
+                    panel.module_paint = seat->color[0];
+                }
+            }
+        }
+    } else if (model && (u32)model->machine < SEL_MACHINE_NUM) {
+        panel.shell_id = model->machine;
         panel.variant = (u8)model->color % SEL_COLOR_NUM;
     }
     panel.speed = car->speed;

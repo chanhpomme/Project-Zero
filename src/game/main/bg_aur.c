@@ -840,23 +840,24 @@ static inline u32 machine_color_to_u32(GXColor color) {
     return ((u32)color.r << 24) | ((u32)color.g << 16) | ((u32)color.b << 8) | (u32)color.a;
 }
 
+/* Share the actual saved colour and its material tag with the CX Garage models. */
+u32 machine_color_resolve(s16 part, s16 row, s16 variant) {
+    CustomMachine* machine = s_machine_color_custom;
+    if (machine && (machine->flags & CUSTOM_MACHINE_FLAG_VALID) && (machine->flags & CUSTOM_MACHINE_FLAG_PARTS))
+        return machine_color_to_u32(machine->parts[part].color[variant]);
+    return machine_color_get_default(row, variant);
+}
+
 /* Material callback: the meshes whose material slot (GmaMesh byte 0x15) matches the low byte of the
  * part's colour get that colour as ambient and material colour. */
 /* @orig main_rel 0x00151C9C */
 static void machine_color_mat_callback(AvdispMatCallbackArgs* args) {
-    CustomMachine* machine = s_machine_color_custom;
     GXColor c;
     u32 color;
     s16 i;
 
     for (i = 0; i < SEL_PART_COLOR_NUM; i++) {
-        if (machine == NULL || !(machine->flags & CUSTOM_MACHINE_FLAG_VALID) ||
-            !(machine->flags & CUSTOM_MACHINE_FLAG_PARTS)) {
-            color = machine_color_get_default(s_machine_color_row, i);
-        } else {
-            /* port: the original reads the GXColor as one word */
-            color = machine_color_to_u32(machine->parts[s_machine_color_part].color[i]);
-        }
+        color = machine_color_resolve(s_machine_color_part, s_machine_color_row, i);
         if (args->mesh->user_tag == (u8)color) {
             c.r = (u8)(color >> 24);
             c.g = (u8)(color >> 16);

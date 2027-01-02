@@ -638,6 +638,7 @@ Vec* sel_machine_disp_get_cockpit_pos(struct SelMachineDisp* disp);
 Vec* sel_machine_disp_get_booster_pos(struct SelMachineDisp* disp);
 /* The body is drawn with the current matrix A; *cockpit_pos / *booster_pos get where the cockpit and the booster
  * go (pass them to the _cockpit / _booster functions; they are only set when a body is drawn). */
+void sel_machine_disp_draw_cx_part(s16 kind, s16 id, f32 alpha, GXPortReactor reactor);
 void sel_machine_disp_draw_body(struct SelMachineDisp* disp, Vec** cockpit_pos, Vec** booster_pos, s16 color,
                                 f32 alpha);
 void sel_machine_disp_draw_body_opaque(struct SelMachineDisp* disp, Vec** cockpit_pos, Vec** booster_pos, s16 color,

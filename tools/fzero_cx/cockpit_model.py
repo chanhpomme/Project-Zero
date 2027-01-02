@@ -49,6 +49,7 @@ SURFACES = {
 (SHELL, ALLOY, GLASS, RUBBER, GRIP, GOLD, DOME, ENERGY, CARBON, TITANIUM,
  GREEN, SPEED, RECESS, WHITE, WINDSCREEN, FAIRING, DECK) = SURFACES
 PADDLES = ("Strafe left", "Strafe right")
+BODY, INLAY = "Hull paint", "Trim inlay"
 
 
 def normalize(v):
@@ -76,11 +77,12 @@ def wheel(x, y):
 
 
 class Mesh:
-    def __init__(self, name, surface):
+    def __init__(self, name, surface, cabin=None):
         self.name = name
         self.surface = surface
         self.faces = defaultdict(list)
         self.mirror = False
+        self.cabin = cabin
 
     def vertex(self, x, y, raise_mm, u=None, v=None):
         u, v = x if u is None else u, y if v is None else v
@@ -135,7 +137,7 @@ class Mesh:
                             (.46,.46,height+1.5,ALLOY), (.4,.4,height+.35,RUBBER)], RUBBER)
 
 
-def windscreen():
+def windscreen(cabin=None):
     """Front pane and side facets, measured on the Race Edition canopy glass."""
     m = Mesh("Canopy glass", None)
     # Eye (0, .73, -.665) looking five degrees down. The two folds run from
@@ -146,8 +148,12 @@ def windscreen():
         t = i / 12
         depth = .0231 + .7359*t
         half = .1094 + .0006*t
+        if cabin:
+            half *= cabin.pane
         lip = .0649 - .2783*t
         crown = .0086 * 4*t*(1-t)
+        if cabin:
+            crown *= cabin.curve
         side_width = .36 - .10*t*t
         half_row = []
         for j in range(15):
@@ -163,7 +169,8 @@ def windscreen():
             # renderer mirrors the panel around this plane in eye space.
             # Turn the very edge down into the sill, out of the side view.
             drop = .20 if j == 14 else 0
-            half_row.append((x, c*y+s*depth-.17*max(0, x-half)-drop, s*y-c*depth))
+            rake = cabin.rake if cabin else .17
+            half_row.append((x, c*y+s*depth-rake*max(0, x-half)-drop, s*y-c*depth))
         points = [(-x,y,z) for x,y,z in half_row[:0:-1]] + half_row
         # U measures the lateral distance in units of the centre pane half-width.
         row = [(p, (p[0]/half, t)) for p in points]
@@ -173,12 +180,12 @@ def windscreen():
     return m
 
 
-def dashboard():
+def dashboard(cabin=None):
     if __package__:
         from .cockpit_console import console
     else:
         from cockpit_console import console
-    m = Mesh("Instrument panel", dash)
+    m = Mesh("Instrument panel", dash, cabin)
     console(m, sys.modules[__name__])
     return m
 
@@ -246,7 +253,7 @@ def smooth(mesh):
             verts[i] = p, normal, (*tangent,-1), uv
 
 
-def export(path):
+def export(path, cabin=None):
     """Emit the same indexed, embedded GLB subset as the race model."""
     buf = bytearray()
     doc = {"asset": {"version": "2.0", "generator": "F-ZERO CX cockpit"},
@@ -270,7 +277,12 @@ def export(path):
         doc["accessors"].append(acc)
         return len(doc["accessors"])-1
 
-    for name, (surface_id, pigment, metal, rough, coat) in SURFACES.items():
+    surfaces = SURFACES.copy()
+    if cabin:
+        doc["extras"] = {"cxCockpit": {"id": cabin.index, "paint": cabin.paint}}
+        surfaces[BODY] = (19, (255, 255, 255), .19, .39, .42)
+        surfaces[INLAY] = (20, cabin.trim, .35, .35, .48)
+    for name, (surface_id, pigment, metal, rough, coat) in surfaces.items():
         transparent = name == WINDSCREEN
         rgb = [(c/255/12.92 if c <= 10 else ((c/255+.055)/1.055)**2.4) for c in pigment]
         doc["materials"].append({"name": name, "doubleSided": True,
@@ -281,7 +293,8 @@ def export(path):
                                      "metallicFactor": metal},
             "extensions": {"KHR_materials_clearcoat": {"clearcoatFactor": coat}}})
     # The exterior roof frame sits above the driver's forward field of view.
-    for mesh in (dashboard(), yoke(), paddle_mesh(False), paddle_mesh(True), windscreen()):
+    moving = () if cabin else (yoke(), paddle_mesh(False), paddle_mesh(True))
+    for mesh in (dashboard(cabin), *moving, windscreen(cabin)):
         node = {"name": mesh.name, "mesh": len(doc["meshes"])}
         if mesh.surface == wheel:
             node["translation"] = PIVOT
@@ -311,7 +324,7 @@ def export(path):
             colours = [(ao[pos,normal] if ao is not None else 1.0,)*3 for pos,normal in zip(p,n)]
             attrs = {"POSITION": attribute(p,"VEC3"), "COLOR_0": attribute(colours,"VEC3"), "NORMAL": attribute(n,"VEC3"),
                      "TANGENT": attribute(t,"VEC4"), "TEXCOORD_0": attribute(uv,"VEC2")}
-            parts.append({"material": list(SURFACES).index(finish), "attributes": attrs,
+            parts.append({"material": list(surfaces).index(finish), "attributes": attrs,
                           "indices": attribute(indices,"SCALAR")})
         doc["meshes"].append({"name": mesh.name, "primitives": parts})
         print(mesh.name, sum(map(len,mesh.faces.values()))//3, "triangles")

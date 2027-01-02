@@ -3527,9 +3527,22 @@ void car_flash_timers_clear(void) {
 
 /* The replacement hull and its exhaust must use the same eligibility check. */
 int car_port_uses_cx(const SelMachineModel* model) {
-    return model && model->machine == SEL_MACHINE_DEFAULT && g_game_submode != SMD_CUST_PASTE &&
-           !(model->flags & (SEL_MACHINE_MODEL_FLAG_PARTS | SEL_MACHINE_MODEL_FLAG_COMMON | SEL_MACHINE_MODEL_FLAG_WRECK)) &&
-           GXPortBlueFalconReady();
+    if (!model || g_game_submode == SMD_CUST_PASTE ||
+        (model->flags & (SEL_MACHINE_MODEL_FLAG_COMMON | SEL_MACHINE_MODEL_FLAG_WRECK)))
+        return 0;
+    if (model->flags & SEL_MACHINE_MODEL_FLAG_PARTS) {
+        /* Race records are in body/cockpit/booster order (see burner_create_car).
+         * Keep the whole GX assembly when one module is absent or out of order. */
+        if (!model->custom || (model->car && model->model_slot >= 3)) return 0;
+        for (s16 i = 0; i < SEL_PART_NUM; ++i) {
+            s16 id = model->custom->records[i].part_id;
+            if (!GXPortMachinePartReady(id) || sel_get_part_kind(id) != i) return 0;
+        }
+        return 1;
+    }
+    if (model->machine == SEL_MACHINE_DEFAULT) return GXPortBlueFalconReady();
+    /* Keep GX's distant race LODs. A showroom can request a low slot even for a close-up. */
+    return (!model->car || model->model_slot < 3) && GXPortMachineReady(model->machine);
 }
 
 /* Draws a machine's display model at matrix A with model slot `slot` (stored in SelMachineModel.model_slot), colour
@@ -3541,6 +3554,7 @@ int car_port_uses_cx(const SelMachineModel* model) {
 void car_model_draw(SelMachineModel* model, s8 slot, SelMachineModel* src, s16 posed, u8 color, f32 alpha) {
     Tpl* tpl;
     PortRecharge charge = {0};
+    int cx;
 
     if (posed && model->car && GXPortRechargeSweep()) {
         charge = effect_car_recharge(model->car->index);
@@ -3548,7 +3562,20 @@ void car_model_draw(SelMachineModel* model, s8 slot, SelMachineModel* src, s16 p
     }
     model->model_slot = slot;
     if (model->flags & SEL_MACHINE_MODEL_FLAG_PARTS) {
-        sel_machine_disp_draw(model->custom, slot, alpha);
+        if ((posed || model->car == NULL) && car_port_uses_cx(model)) {
+            SelMachineDisp* disp = model->custom;
+            const Vec* mounts[] = {NULL, sel_machine_disp_get_cockpit_pos(disp), sel_machine_disp_get_booster_pos(disp)};
+            GXPortReactor reactor = burner_port_reactor(model->car);
+            for (s16 i = 0; i < SEL_PART_NUM; ++i) {
+                mathutil_mtxA_push();
+                if (mounts[i]) mathutil_mtxA_translate(mounts[i]);
+                gxutil_load_mtxa();
+                sel_machine_disp_draw_cx_part(i, disp->records[i].part_id, alpha, reactor);
+                mathutil_mtxA_pop();
+            }
+        } else {
+            sel_machine_disp_draw(model->custom, slot, alpha);
+        }
         if (charge.fade) GXPortRecharge(0, 0);
         return;
     }
@@ -3562,20 +3589,34 @@ void car_model_draw(SelMachineModel* model, s8 slot, SelMachineModel* src, s16 p
     }
     mathutil_mtxA_push();
     car_model_mat_callback_set(model);
+    /* Keep the original shadow masks (unposed racers) and the emblem editor's projection mesh. */
+    cx = (posed || model->car == NULL) && car_port_uses_cx(model);
+    if (cx && model->machine != SEL_MACHINE_DEFAULT) {
+        /* CX always uses slot 0's part order, even when GX requests a cheaper model. Lower slots
+         * omit steering and swap the Rainbow Phoenix wing indices. Initialise the extra seats
+         * on Pink Spider too, since its race pose only writes the first matrix. */
+        model->model_slot = 0;
+        if (posed && src && src->fmi.part_num > 1) car_model_pose_parts_rest(model, src);
+    }
     if (posed != 0) {
         s_car_pose_funcs[model->machine](model);
     } else {
         car_model_pose_parts_rest(model, src);
     }
-    /* Port: keep the original shadow masks (unposed racers) and the emblem editor's projection mesh.
-     * The replacement includes its own steering controls, animated by the same part matrix. */
-    if ((posed || model->car == NULL) && car_port_uses_cx(model)) {
+    model->model_slot = slot;
+    if (cx) {
         mathutil_mtxA_peek();
         gxutil_load_mtxa();
         objput_apply_draw_state(&g_model_draw_state);
-        GXPortDrawBlueFalcon(src && src->fmi.part_num && model->part_mtxs ? model->part_mtxs[0] : NULL,
-                             color % SEL_COLOR_NUM, alpha, g_model_draw_state.color_mul, g_model_draw_state.color_add,
-                             burner_port_reactor(model->car));
+        if (model->machine == SEL_MACHINE_DEFAULT) {
+            GXPortDrawBlueFalcon(src && src->fmi.part_num && model->part_mtxs ? model->part_mtxs[0] : NULL,
+                                 color % SEL_COLOR_NUM, alpha, g_model_draw_state.color_mul, g_model_draw_state.color_add,
+                                 burner_port_reactor(model->car));
+        } else {
+            GXPortDrawMachine(model->machine, model->part_mtxs, src ? src->fmi.part_num : 0, color % SEL_COLOR_NUM,
+                              alpha, g_model_draw_state.color_mul, g_model_draw_state.color_add,
+                              burner_port_reactor(model->car), (u8)g_frame_counter);
+        }
         objput_reset_draw();
         objput_enable_custom_tex_mtx(0);
     } else {

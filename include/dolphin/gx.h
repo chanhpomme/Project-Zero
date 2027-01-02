@@ -1280,9 +1280,17 @@ GXBool GXPortCopyToMemory(void* dest, u32 size);
 
 /* The optional F-ZERO CX machine. The body uses GX_PNMTX0, the wheel uses the game's local part matrix. */
 GXBool GXPortBlueFalconReady(void);
-/* Borrow the high-detail pilot's costume images for the enclosed draws. NULL ends the scope. */
-#define GX_PORT_FALCON_IMAGES 34
-void GXPortFalconPilot(const void* const* images);
+GXBool GXPortMachineReady(int id);
+/* Borrow one costume only for the enclosed draws. NULL ends the scope. */
+#define GX_PORT_PILOT_IMAGES 40
+typedef struct GXPortPilot {
+    const void* images[GX_PORT_PILOT_IMAGES];
+    const char* finishes; /* one material per image, in the order of the active costume */
+    u32 count;
+    GXBool portrait;
+} GXPortPilot;
+GXBool GXPortPilotsEnabled(void);
+void GXPortSetPilot(const GXPortPilot* pilot);
 GXBool GXPortBlueFalconUsesExhaust(GXBool boosting);
 typedef struct GXPortReactor {
     f32 power, boost, fade;
@@ -1290,6 +1298,12 @@ typedef struct GXPortReactor {
 } GXPortReactor;
 void GXPortDrawBlueFalcon(const Mtx steering, u8 variant, f32 alpha, GXColor mul, GXColor add, GXPortReactor reactor);
 void GXPortDrawBlueFalconExhaust(const Mtx body, f32 alpha, GXBool right, GXPortReactor reactor);
+void GXPortDrawMachine(int id, const Mtx* parts, unsigned count, u8 variant, f32 alpha, GXColor mul, GXColor add,
+                       GXPortReactor reactor, u8 scroll);
+void GXPortDrawMachineExhaust(int id, const Mtx body, f32 alpha, const Vec* burner, GXPortReactor reactor);
+GXBool GXPortMachinePartReady(int id);
+void GXPortDrawMachinePart(int id, GXColor paint, f32 alpha, GXColor mul, GXColor add, GXPortReactor reactor);
+void GXPortDrawPartExhaust(int id, const Mtx body, f32 alpha, const Vec* burner, GXPortReactor reactor);
 void GXPortDrawStoryBomb(const Mtx mount, u32 frame, s32 minimum_speed, s32 remaining);
 typedef struct GXPortBlast {
     Vec origin, velocity, up;
@@ -1386,7 +1400,8 @@ typedef struct GXPortCockpit {
     int boost_unlocked, boost_ready, boosting, dash, pit, side_attack, spin_attack;
     GXPortCockpitBoost boost_fx;
     float aspect;
-    int variant;
+    int shell_id, variant; /* 0..40 named machines, 41..65 garage cockpit parts. */
+    GXColor module_paint;
     int nearby_left, nearby_right, segment_count;
     float player_x, player_z, forward_x, forward_z;
     float light_dir[3]; /* toward the venue key, in machine space */

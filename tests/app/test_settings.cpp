@@ -183,8 +183,24 @@ static void test_blue_falcon_2026() {
   CHECK(field && field->kind == st::Field::kBool && field->apply == st::Apply::Restart);
   const auto upgraded = st::from_text("[fzero_cx]\nblue_falcon_2026 = 1\n");
   CHECK(upgraded.blue_falcon_2026 && st::from_text(st::to_text(upgraded)).blue_falcon_2026);
+  CHECK(!original.enhanced_pilots && upgraded.enhanced_pilots);
+  const auto* pilots = st::find_field("fzero_cx", "enhanced_pilots");
+  CHECK(pilots && pilots->apply == st::Apply::Live);
+  const auto pilots_only = st::from_text("[fzero_cx]\nenhanced_pilots = 1\n");
+  CHECK(pilots_only.enhanced_pilots && !pilots_only.blue_falcon_2026);
+  CHECK(st::restart_needed(original, pilots_only).empty());
+  auto machine_only = upgraded;
+  machine_only.enhanced_pilots = false;
+  CHECK(!st::from_text(st::to_text(machine_only)).enhanced_pilots);
   const auto pending = st::restart_needed(original, upgraded);
-  CHECK(pending.size() == 1 && pending[0] == field);
+  const auto* machines = st::find_field("fzero_cx", "enhanced_machines");
+  CHECK(machines && machines->apply == st::Apply::Restart);
+  CHECK(!original.enhanced_machines && upgraded.enhanced_machines);
+  CHECK(pending.size() == 2 && pending[0] == field && pending[1] == machines);
+  machine_only.enhanced_machines = false;
+  CHECK(!st::from_text(st::to_text(machine_only)).enhanced_machines);
+  const auto fleet = st::from_text("[fzero_cx]\nenhanced_machines = 1\n");
+  CHECK(fleet.enhanced_machines && !fleet.blue_falcon_2026);
   for (const char* key : {"falcon_acceleration", "falcon_boost"}) {
     const auto* option = st::find_field("fzero_cx", key);
     CHECK(option && option->kind == st::Field::kBool && option->apply == st::Apply::Live);

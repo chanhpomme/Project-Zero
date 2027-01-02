@@ -15,6 +15,7 @@
 #include "dol/util.h"
 #include "main/_prolog.h"
 #include "main/accessory.h"
+#include "main/burner.h"
 #include "main/camera.h"
 #include "main/driver.h"
 #include "main/font.h"
@@ -3212,6 +3213,87 @@ void rob_debug_set_clear_color(void) {
     }
 }
 
+/* Slot assignments for the active pilot texture archive. Columns are full / _3000 (shared),
+ * _1000, _500, _100 and the HUD face. The order can change even when two sets have the same size.
+ * S skin, H hair/fur, C cloth, T technical knit, V satin, L leather, A scales, M metal, P enamel,
+ * G glass, E eyes, D lamps, R panelled knit, B machined plate, K stitched leather, F Falcon's custom
+ * panels. '-' keeps the original mouth or effect stage.
+ * Keep these in g_pilot_file_names order. */
+static const char* const s_pilot_finishes[ROB_PILOT_NUM][5] = {
+    {"MMPPMMMMMMTPPMMLMMMPMBM---", "MMMPHMMMMTMMMLMMMMMPM", "MMMPMMMMMTMMMLMMMMMMMM", "MMMMMMMM", "M"},  // 0 gazelle
+    {"HMPVPVKTESTRSSS----", "HTMVPVLTESTPSS", "HTMVPVLTESTPSS", "HTMVTESPS", "SH"},  // 1 jody
+    {"------MMGMRVTHBRS--", "TGMTVTHMTS--", "TMGMTVHTTS--", "TTMTTTT-", "SVH"},  // 2 stewart
+    {"RGLMRCCTKCCHSMKLS-----", "TGLMTCCTLCCCHSMLL", "-TLMTCCTLCCCHTMLL", "TLTLTTT", "S"},  // 3 baba
+    {"-SCVCHKSCRCS-----", "TTTSCST", "TTTSTTT", "TSCCHTTTT", "SM"},  // 4 goroh
+    {"-KPV--ADDRA---", "TTTA", "TTTT", "TADVATD", "A"},  // 5 pico
+    {"FFFF-FFFFF-FF--F-FFFFFFFFFFFFF----", "TMTTGLLMPLSMSM", "TMTTTGLLTPL-TSM", "TTMMTMLMPTV", "PCS"},  // 6 falcon
+    {"--AAMMAMA-MDAMMM---", "TAAAMMAMAMDAMMM", "TAAAMMAMMDAMTTMMT", "TAMTT", "MDADP"},  // 7 octman
+    {"--TTTKBMTPGSSRPD---", "TTTTMMTPGSSTPT", "TTTTMTPGSSTPT", "TT", "MMS"},  // 8 ead
+    {"-MSCLKCRCCCVCGMMSSHH-----", "T-MSCLLCTCCCVCGMTSSHH", "T-SCLCTCCCVCGMTSSTH", "TTTCTTS", "MS"},  // 9 james
+    {"HMMKLMSSHMMHKH--H--S---", "HHMMLLMSSHMMHLHH", "HHMMLLMSHMMHLHH", "HHMMLHHMH", "H"},  // 10 billy
+    {"SMLTPSKMEHKSPSSS-----", "TSMLTPSLMEHLSPSSS", "TTSMLTPSLMEHLSPSSS", "TTSMSTTT", "S"},  // 11 kate
+    {"-----LT---SMLPDSTVPPBRTG", "LTSSTLPDSTPPPTTG", "LSSTTTDTTTPPTTG", "STMTTDTPTG", "PG"},  // 12 zoda
+    {"-SVMMRTPEVSRCRLC-----", "TSVMMTTPEVSTCTLC", "TSVMTTPEVSTTTLT", "TTTESL", "S"},  // 13 jack
+    {"--ABMTMMEAAA-AAAAAAMMMGBAMS----", "TAMMTMMEAAAAAAAAAMMMGMAM", "TAMTTMEATAAAAAAAMAMM", "TTTTTTTAM", "A"},  // 14 rex
+    {"M--LCTPPDDMMMMMMCGKMMMV---", "MMLCTPPDDMMMMMMCGLMMMV", "MMMCTPPDDMMMMMCGLMMMV", "MMCMDMMMMGV", "M"},  // 15 gordon
+    {"-S-GLPMMPTTBMT----MS-TDMS-----", "STGLPMMPTTMMTMSTDMSL", "STLPPMPTTMTMSTDMTL", "TPPTMDT", "GD"},  // 16 guster
+    {"STRTTCLLLTTSCRAGM-GM--M-----", "TSTCTLLLTTSCTATGMGMM", "T-STCLLLTTSTTCTATGMGMM", "TTTCTTTM", "P"},  // 17 beastman
+    {"-STMVRETTHHCVRSSHHH---", "HSTMVHETTHHCVTSSHHH", "HSTMVHETTHHCVTSSHHH", "HHTHETHHCVS", "EH"},  // 18 leon
+    {"MGLGMTMMSS-TTSSRKVCS-----", "MGLG-MTMMSSTTSSTTVCST", "GMTMTTTTTSSTTCVS", "TTTTV", "S"},  // 19 arrow
+    {"DRPTTB-EHHTSVRLS-----", "TDTPTTMEHHTSVLLS--", "TTPTTMEHHTSVLLS", "TTTTTEHHS", "SH"},  // 20 mrs
+    {"--HMPGVHHHCRRTK---", "-HHMPGVHHHC-TTTL", "HMPGVVHHHHTTTL", "HHMPGVHHHTT", "SS"},  // 21 shio
+    {"--SMLMCSSHHHMLMCTMCLMBBPMMMG-----", "-SMLMCSSHHHMLMCTMCLMMMPMMMGT", "STTLSSHHHMTCTMCLLMMPMMMGT", "LTLTCTT", "SC"},  // 22 neelsen
+    {"SMMLCMLTHSKKS-----", "TSSMLCMLTTSLLS", "TSMLCTLTTSTTS", "TSTTTTST", "CS"},  // 23 michael
+    {"MVLPMPASMPRRRLLVMRGBPMGMT--GLL----", "TMVLMPASMPTM-LL", "TTMVLMPSMPTTMTPTM-LL", "TTTPTTP-L", "PCS"},  // 24 blood
+    {"----TMMMTPMPRMCMMMCTSRTS--", "-TMMTPTMPTMCMMMCTSTTS--", "TTMPTTMMMCTSTST", "TTMTTMCTTS", "MSR"},  // 25 tanaka
+    {"--PMM-ALMTMPTMAMMTPRRVLMMA---", "TPMALMATMMTPTTVMMA", "TPMTLMATTTTPTTVMMT", "PTLMTTT", "A"},  // 26 draq
+    {"----SMMTSTMEMLSTRCSTLL---", "TSMMTSTMEMLSTTCSTLL", "TSMMTSTMEMLSTTCSTLL", "TSTMTS", "SC"},  // 27 roger
+    {"TMPLMP-LGT-SKPBMMP-----", "MTMMMPLMPLGTSLPMMP", "MTMMPLMPLGTSLPMPM", "MTMMMMTSMPM", "S"},  // 28 clash
+    {"----RLVMRRLSRRKV---", "TLVVTTLSLSAV", "TLVTVLLSAV", "TTVLSLS", "VP"},  // 29 shadow
+    {"KP-T-TPV----", "M-MPTTPVMTM", "MMMTMTPMMVMMMTM", "MMTPMMVMMM", "P"},  // 30 boss
+    {"--CCC--VGGMSSSMTGGPVVMMV---", "CCC-VGTMSSMTGTPTVMMVT", "TTTVGTMSSTTTTTVVVMMVT", "TTTMSTT", "SM"},  // 31 don
+    {"MMTTM-MGMHTSMPMPBMKTTMGVMTTM-----", "MMTTMMGTTSMPMPPLTTMGVMTTMTTH", "MTMTMMGTTSMPMPPTTGMVTTMTH", "TSPTTTH", "PH"},  // 32 digiboy
+    {"--MCCMTTMCCSS---", "CCMTTMCCSS", "CCMTMSS", "CCTTMSS", "SSS"},  // 33 dai
+    {"-----PMPM---CMPMBBTPP-", "-PMTT---CMPMPMTPP-", "PMTTCMPMMTPP", "TPTMTTMPTP", "M"},  // 34 spade
+    {"-SVSLLL-LESVPGSMLPCCLCS----------------", "SVSLLL-LESVPTSMLPCCLCSG", "SVTLLLTESVPTTLMCCLCSG", "TVTLTTTCCG", "SC"},  // 35 daigoroh
+    {"STTSTSVEMLHHHTCMSHRKL-----", "STTSTSVEMTHHHTCMSHTLLT", "-TTTTTVETTHHHTCTHTTLT", "TTTTTT", "SH"},  // 36 prisia
+    {"-TVPELPMLMMTSSHMBMC-----", "TVPTELPMLMMTSSHMPMCT", "VTTPELPMMSSHMTMCT", "TTTTTT", "SM"},  // 37 lily
+    {"MVTRG-CS-SCTBPP---", "MVTTGCS-STTPTT", "MTTGTSTTTTTT", "MTTGTTTPTT", "S"},  // 38 pj
+    {"MMMPPBMMMMGMT-GMPM-MMMPPBMP---", "MMMMMPMMMGMTGMPMMMMPPMMP", "MMPMMMMPM", "MPMMMPM", "PM"},  // 39 qqq
+    {"-E----TRMTPMMPV--PLSTRBMMMMML---", "ME-TTTMTPMMPVPLSTMVMMMML", "T-TTTMTTPLTTMVMMMTM", "TT-TTTTTTT", "P"},  // 40 sherlock
+    {"--HMPGVHHHCRRTK---", "H-HHMPGVHHHC-TTTL", "HMPGVVHHHTTL", "HHMPGVHHTT", ""},  // 41 goma
+    {"--MCCMTTMCCSTTT---", "CCMTTMCCSTT", "CCMTTCMS", "CCMTTTM", ""},  // 42 san
+    {"--MCCMTTMCCSS---", "CCMTTMCCSS", "CMTTMCS", "CMTTMTT", ""},  // 43 gen
+    {"TTLTPTTCGLVMG-SS-SHRCMPSHMT", "", "", "", ""},  // 44 interviewer
+};
+
+BOOL rob_bind_costume(GXPortPilot* costume, s32 model, s32 set, const Tpl* tpl) {
+    if (!GXPortPilotsEnabled() || tpl == NULL || (u32)model >= ROB_PILOT_NUM || (u32)set > ROB_PILOT_PORTRAIT ||
+        tpl->count == 0 || tpl->count > GX_PORT_PILOT_IMAGES) {
+        return FALSE;
+    }
+    const char* finishes = s_pilot_finishes[model][set == 0 ? 0 : set - 1];
+    /* face_load_pilot uses a different atlas for the disguise and an extra face for chapter 5. */
+    if (set == ROB_PILOT_PORTRAIT && model == ROB_PILOT_FALCON && g_game_mode == MD_STORY) {
+        if (g_race_mode.kind == 3) {
+            finishes = "CSP";
+        } else if (g_race_mode.kind == 5) {
+            finishes = "PCSHS";
+        }
+    }
+    if (strlen(finishes) != tpl->count) {
+        return FALSE;
+    }
+    costume->count = tpl->count;
+    costume->finishes = finishes;
+    costume->portrait = set == ROB_PILOT_PORTRAIT;
+    for (u32 i = 0; i < tpl->count; ++i) {
+        costume->images[i] = avload_tpl_get_tex_data(tpl->file, i);
+    }
+    GXPortSetPilot(costume);
+    return TRUE;
+}
+
 /* Draws a model without the view test (rob_draw_ex, clip 0). Callers: sel_disp_pilot_models,
  * pilotpoint_draw_rob_preview, profile_pilot_view_draw. */
 /* @orig main_rel 0x0009250C */
@@ -3296,20 +3378,8 @@ void rob_draw_ex(SelCar* car, s32 clip) {
     }
     mtx_ptrs = avdisp_get_mtx_ptrs();
     gma = car->gmas[car->gma_index];
-    /* Both high-detail sets share the same costume layout. Bind the active palette's actual images so
-       the skinned parts and the separately animated accessories keep their materials in every pose. */
-    const void* costume[GX_PORT_FALCON_IMAGES];
-    BOOL falcon = FALSE;
-    if (car->model == ROB_PILOT_FALCON && car->gma_index <= 1 && GXPortBlueFalconReady()) {
-        const Tpl* tpl = car->tpls[car->gma_index][car->color];
-        if (tpl != NULL && tpl->count == GX_PORT_FALCON_IMAGES) {
-            for (i = 0; i < GX_PORT_FALCON_IMAGES; ++i) {
-                costume[i] = avload_tpl_get_tex_data(tpl->file, i);
-            }
-            falcon = TRUE;
-            GXPortFalconPilot(costume);
-        }
-    }
+    GXPortPilot costume;
+    BOOL enhanced = rob_bind_costume(&costume, car->model, car->gma_index, car->tpls[car->gma_index][car->color]);
     for (i = 0; i < car->part_counts[car->gma_index]; i++) {
         part = &car->parts[car->gma_index][i];
 
@@ -3478,8 +3548,8 @@ void rob_draw_ex(SelCar* car, s32 clip) {
     } else {
         accessory_draw(car);
     }
-    if (falcon) {
-        GXPortFalconPilot(NULL);
+    if (enhanced) {
+        GXPortSetPilot(NULL);
     }
 
     /* GUSTER: his headgear changes during the interview motion "INT_14" */

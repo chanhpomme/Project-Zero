@@ -540,9 +540,9 @@ static void burner_flame_draw_node(FontOrderNode* order_node) {
     burner = node->burner;
     color = burner->cur_color;
     car = burner->car;
-    /* CX replaces one burner sprite with a pair of plasma jets. Keep the history and effect_rand sequence
+    /* CX replaces one burner sprite with the hull's plasma jets. Keep the history and effect_rand sequence
      * intact, even when the sprites themselves are replaced. Ghost indices are negative. */
-    if (car->machine == SEL_MACHINE_DEFAULT && car->index >= 0) {
+    if (car->index >= 0) {
         SelMachineModel* chassis = car_model_get((s8)car->index);
         if (car_port_uses_cx(chassis) && chassis->car == car &&
             GXPortBlueFalconUsesExhaust((car->flags & CAR_FLAG_BOOSTING) != 0)) {
@@ -601,7 +601,13 @@ static void burner_flame_draw_node(FontOrderNode* order_node) {
     if (cx && !(cx->flags & SEL_MACHINE_MODEL_FLAG_HIDDEN)) {
         f32 opacity = car_get_alpha(car);
         mathutil_mtxA_from_mtxB_mult_mtx(car->body_mtx);
-        GXPortDrawBlueFalconExhaust(g_mtxa, opacity, burner->offset.x > 0.0f, burner_port_reactor(car));
+        if (cx->flags & SEL_MACHINE_MODEL_FLAG_PARTS) {
+            mathutil_mtxA_translate(sel_machine_disp_get_booster_pos(cx->custom));
+            GXPortDrawPartExhaust(cx->custom->records[2].part_id, g_mtxa, opacity, &burner->offset, burner_port_reactor(car));
+        } else if (car->machine == SEL_MACHINE_DEFAULT)
+            GXPortDrawBlueFalconExhaust(g_mtxa, opacity, burner->offset.x > 0.0f, burner_port_reactor(car));
+        else
+            GXPortDrawMachineExhaust(car->machine, g_mtxa, opacity, &burner->offset, burner_port_reactor(car));
         if (car->flags & CAR_FLAG_BOOSTING) {
             fade *= 0.72f * opacity;
             draw_trail = fade > 0.0f;

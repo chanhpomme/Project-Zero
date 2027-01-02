@@ -429,7 +429,8 @@ ivec4 cx_cockpit() {
   int id = int(v_tc[5].z+0.5);
   const int shell=1, alloy=2, glass=3, rubber=4, grip=5, paddle=6, dome=7,
             energy=8, carbon=9, titanium=10, panelLight=12,
-            speed=13, recess=14, legend=15, windscreen=16, fairing=17, deck=18;
+            speed=13, recess=14, legend=15, windscreen=16, fairing=17, deck=18,
+            bodyPaint=19, inlay=20;
   if (id == windscreen) return cx_windscreen();
   vec3 local = v_charge.xyz;
   bool mirrored = pu.konst[1].z != 0;
@@ -523,6 +524,13 @@ ivec4 cx_cockpit() {
     colour = paint*(0.12+0.87*diffuse+0.18*grain);
     colour += env*(0.039+0.14*rim);
     colour *= 0.30+0.70*crest;
+  } else if (id == bodyPaint || id == inlay) {
+    // The diffuse pigment follows the hull selector. Dielectric highlights
+    // stay neutral and pick up the venue, including the reflected dash pass.
+    vec3 paint = vec3(pu.konst[3].rgb)/255.0;
+    vec3 pigment = id == bodyPaint ? paint*paint*base : base;
+    colour = pigment*(0.14+0.91*diffuse)*(1.0+grain*0.095);
+    colour += env*(0.013+0.021*coat+0.085*rim)*(1.0-0.65*rough);
   } else if (id == deck) {
     colour = base*(0.18+diffuse)*(0.86+0.23*grain)+env*(0.011+0.038*rim);
     colour *= 0.36+0.64*smoothstep(0.13,0.21,abs(local.x));
@@ -608,7 +616,7 @@ ivec4 cx_cockpit() {
     } else if (id == panelLight) {
       colour += power*(0.51+1.82*wave)*vec3(1.0,1.2,1.9);
     } else if (id == shell || id == alloy || id == titanium || id == carbon || id == grip || id == paddle ||
-               id == fairing || id == deck) {
+               id == fairing || id == deck || id == bodyPaint || id == inlay) {
       // Grazing light from the glass catches the bevels as they turn.
       float edge = pow(max(0.0,dot(n,normalize(vec3(-view.x,0.75,-0.38)))),2.0);
       float shine = 0.003+0.07*edge+0.055*rim+0.025*sky*sky;
@@ -687,6 +695,169 @@ ivec4 cx_blast() {
 float pilot_line(float d, float halfWidth) {
   float aa = max(0.0001, 0.55 * fwidth(d));
   return 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, abs(d));
+}
+
+// The ordinary GX program already composited the decals, costume colour,
+// facial animation and light channels. Only refine the lit RGB here.
+// Finish indices follow SHCTVLAMPGEDRBK in cx_pilot.cpp.
+ivec3 cx_costume(ivec3 rgb) {
+  int finish = int(pu.efb.w) & 15;
+  bool portrait = pu.efb.w >= 16.0;
+  vec3 c = vec3(rgb) / 255.0;
+  vec3 p = v_charge.xyz;
+  vec3 v = -p * inversesqrt(max(1e-12, dot(p, p)));
+  vec3 n = v_tc[4] * inversesqrt(max(1e-12, dot(v_tc[4], v_tc[4])));
+  if (dot(n, v) < 0.0) n = -n;
+  vec2 uv = v_tc[0].xy / (v_tc[0].z == 0.0 ? 1.0 : v_tc[0].z);
+  vec2 texel = uv * vec2(textureSize(tex[1], 0));
+  vec3 dye = texture(tex[1], uv).rgb;
+  const vec3 luma = vec3(0.27, 0.61, 0.12);
+  float relief = dot(dye, luma);
+  float value = dot(c, luma);
+  float bright = max(c.r, max(c.g, c.b));
+  vec3 tint = c / max(0.09, bright);
+
+  // The pattern is fixed to the skin of the model. Fade each thread
+  // separately before it can sparkle during hand and head movements.
+  vec2 diagonal = vec2(texel.x + texel.y, texel.x - texel.y) * 0.19;
+  vec2 thread = cos(6.283185 * diagonal) * (1.0 - smoothstep(vec2(0.16), vec2(0.49), fwidth(diagonal)));
+  float weave = 0.5 * (thread.x + thread.y);
+  float bump = 0.45;
+  float gloss = 0.12;
+  float power = 12.0;
+  float coat = 0.0;
+  float rimGain = 0.48;
+  vec3 spec = vec3(0.96, 0.98, 1.0);
+  vec3 glow = vec3(0.0);
+
+  // These are individual limb panels, never whole-body or portrait atlases.
+  // Both sides use the same inset even on mirrored parts of a costume.
+  if (finish >= 12) {
+    bool armor = finish == 13;
+    bool leather = finish == 14;
+    float x = abs(fract(uv.x) - 0.5);
+    float d = x - 0.30 + (armor ? 0.11 : 0.076) * smoothstep(0.23, 0.74, uv.y);
+    float visible = 1.0 - smoothstep(0.025, 0.105, fwidth(uv.x) + fwidth(uv.y));
+    float seam = pilot_line(d, armor ? 0.015 : 0.010);
+    float lip = pilot_line(d + 0.018, 0.006);
+    float panel = smoothstep(0.0, 0.03, d);
+    float stitch = uv.y * (leather ? 31.0 : 17.0) - (leather ? 0.0 : 2.8 * x);
+    float aa = 1.0 - smoothstep(0.19, 0.50, fwidth(stitch));
+    float rib = 0.5 + 0.5 * cos(6.283185 * stitch);
+    if (leather) lip *= aa * smoothstep(0.25, 0.55, rib);
+    if (armor) {
+      float channel = pilot_line(uv.y - 0.74 - 0.18 * x, 0.012);
+      seam = max(seam, channel);
+      lip = max(lip, pilot_line(uv.y - 0.718 - 0.18 * x, 0.006));
+    }
+    float grooves = panel * aa * rib * (leather ? 0.0 : 0.22);
+    c *= 1.0 - visible * (0.50 * seam + 0.22 * panel + grooves);
+    c += visible * lip * mix(tint, vec3(0.86, 0.93, 1.0), 0.6) * (armor ? 0.39 : 0.24);
+    relief += visible * (0.076 * lip - 0.11 * seam - 0.13 * grooves);
+    finish = armor ? 7 : (leather ? 5 : 3);
+  }
+
+  if (finish == 0) { // skin
+    c *= vec3(1.055, 1.013, 0.995);
+    spec = vec3(1.0, 0.72, 0.56);
+    gloss = 0.072;
+    bump = 0.38;
+    rimGain = 0.34;
+  } else if (finish == 1) { // hair and fur
+    spec = mix(tint, vec3(1.0, 0.92, 0.82), 0.37);
+    bump = 1.15;
+    gloss = 0.17;
+    c *= 1.05 + 0.038 * thread.y;
+  } else if (finish == 2 || finish == 3 || finish == 4) {
+    // Woven cloth, fitted racing suits and satin capes.
+    bool suit = finish == 3;
+    bool satin = finish == 4;
+    spec = mix(tint, vec3(0.85, 0.93, 1.0), satin ? 0.38 : 0.57);
+    c *= 1.07 + (satin ? 0.018 : 0.062) * weave;
+    relief += (satin ? 0.012 : 0.068) * weave;
+    bump = suit ? 0.80 : 0.51;
+    gloss = suit ? 0.25 : (satin ? 0.33 : 0.078);
+    power = suit ? 15.0 : (satin ? 24.0 : 6.0);
+    rimGain = satin ? 0.51 : 0.53;
+  } else if (finish == 5) { // hide, belts and gloves
+    c *= 1.035 + 0.036 * weave;
+    relief += 0.055 * weave;
+    bump = 1.0;
+    gloss = 0.20;
+    power = 21.0;
+    spec = mix(tint, vec3(1.0, 0.94, 0.85), 0.72);
+  } else if (finish == 6) { // reptile scales and shell
+    vec2 cell = texel / 8.0;
+    float weight = 1.0 - smoothstep(0.14, 0.48, length(fwidth(cell)));
+    cell.x += floor(cell.y) * 0.5;
+    float scale = 1.0 - smoothstep(0.33, 0.52, length(fract(cell) - 0.5));
+    relief += 0.16 * weight * scale;
+    c *= 1.08 + 0.13 * weight * (scale - 0.5);
+    bump = 1.17;
+    gloss = 0.31;
+    power = 25.0;
+    coat = 0.18;
+  } else if (finish == 7 || finish == 8) { // alloy and painted armor
+    bool metal = finish == 7;
+    spec = mix(tint, vec3(1.0), metal ? 0.27 : 0.83);
+    bump = metal ? 1.06 : 0.55;
+    c *= metal ? 0.78 : 0.96;
+    gloss = metal ? 0.73 : 0.49;
+    power = metal ? 37.0 : 53.0;
+    coat = metal ? 0.76 : 0.48;
+    rimGain = 0.82;
+  } else if (finish == 9) { // smoked lenses
+    c *= 0.75;
+    spec = vec3(0.47, 0.76, 1.0);
+    bump = 0.08;
+    gloss = 0.58;
+    power = 79.0;
+    coat = 0.53;
+  } else if (finish == 10) { // preserve iris and eyelid contrast
+    bump = 0.03;
+    gloss = 0.52;
+    power = 91.0;
+    rimGain = 0.08;
+  } else if (finish == 11) { // recessed lamps
+    glow = dye * smoothstep(0.22, 0.9, max(dye.r, max(dye.g, dye.b))) * 0.52;
+    power = 38.0;
+    coat = 0.23;
+  }
+
+  // Convert the signed gradient of the local dye and fibre relief into
+  // a tangent perturbation on the posed surface. This also handles mirrored UVs.
+  vec3 dx = dFdx(p), dy = dFdy(p);
+  vec3 sx = cross(dy, n), sy = cross(n, dx);
+  vec3 grad = sx * dFdx(relief) + sy * dFdy(relief);
+  float footprint = max(0.1, length(fwidth(texel)));
+  grad *= sign(dot(dx, sx)) * min(3.0, 2.45 / footprint) * bump / max(length(dx) + length(dy), 1e-8);
+  n = normalize(n - grad / max(1.0, 2.8 * length(grad)) + 1e-6 * v);
+  vec3 r = reflect(-v, n);
+  vec3 key = normalize(vec3(-0.54, 0.82, 0.64));
+  float facing = max(dot(n, v), 0.0);
+  float edge = pow(max(1.0 - facing, 0.0), 2.4);
+  float kick = max(dot(n, normalize(vec3(0.93, 0.45, -0.37))), 0.0);
+  float highlight = pow(max(dot(r, key), 0.0), power);
+  if (finish == 1 || finish == 4) {
+    vec3 strand = dx * dFdy(uv.x) - dy * dFdx(uv.x);
+    strand *= inversesqrt(max(dot(strand, strand), 1e-20));
+    float lean = dot(strand, normalize(key + v));
+    highlight += exp2(-28.0 * lean * lean) * max(n.y + 0.14, 0.0);
+  }
+  float strip = pilot_line(r.y - 0.30 + 0.19 * r.x, 0.065) * abs(r.x);
+  float box = pilot_line(r.x + 0.29 * r.z + 0.31, 0.13) * max(r.y, 0.0);
+  vec3 light = mix(vec3(0.78, 0.73, 0.79), vec3(1.0, 1.06, 1.14), 0.5 + 0.5 * n.y);
+  light += vec3(0.28, 0.23, 0.17) * max(dot(n, key), 0.0);
+  vec3 color = c * light;
+  color += spec * (gloss * highlight + coat * (0.50 * strip + 0.68 * box + 0.19 * smoothstep(0.0, 0.54, r.y)));
+  color += rimGain * vec3(0.38, 0.69, 1.0) * (kick * kick * kick + edge * (0.29 + n.x * 0.25));
+  color += rimGain * vec3(1.0, 0.64, 0.31) * edge * max(-n.x, 0.0) * 0.59;
+  color += glow;
+  vec3 over = max(vec3(0.0), color - 0.84);
+  color += over / (1.0 + 6.25 * over) - over;
+  // Respect black silhouettes, scene fades and the smaller portrait target.
+  color = mix(vec3(rgb) / 255.0, color, smoothstep(0.0, 0.11, value) * (portrait ? 0.66 : 1.0));
+  return ivec3(round(clamp(color, 0.0, 1.0) * 255.0));
 }
 
 ivec4 cx_pilot() {
@@ -874,6 +1045,13 @@ ivec4 cx_pilot() {
 }
 
 ivec4 cx_material(uint flags) {
+  if ((flags & 4096u) != 0u) {
+    // Groovy Taxi. The letters scroll once per 256 game ticks behind stationary LEDs.
+    vec2 uv = v_tc[0].xy + vec2(float(pu.regs[1].a) / 255.0, 0.0);
+    vec3 text = texture(tex[0], uv).rgb;
+    float mask = texture(tex[1], v_tc[5].xy).r;
+    return ivec4(round(vec4(text, mask * pu.efb.w) * 255.0));
+  }
   if ((flags & 1024u) != 0u) return cx_pilot();
   if ((flags & 512u) != 0u) return cx_blast();
   if ((flags & 128u) != 0u) {
@@ -904,7 +1082,12 @@ ivec4 cx_material(uint flags) {
   if ((flags & 2u) != 0u) pigment *= texture(tex[0], uv);
   vec3 base = mix(pow((pigment.rgb + 0.055) / 1.055, vec3(2.4)), pigment.rgb / 12.92,
                   lessThanEqual(pigment.rgb, vec3(0.04045)));
-  if (v_c1.a > 0.5) base = cx_livery(base, pu.regs[1].a);
+  if (v_c1.a > 0.5) {
+    if (pu.konst[3].a != 0)
+      base *= pow(vec3(pu.konst[3].rgb) / 255.0, vec3(2.2));
+    else
+      base = cx_livery(base, pu.regs[1].a);
+  }
 
   vec3 n = normalize(v_tc[1]);
   if ((flags & 4u) != 0u) {
@@ -919,26 +1102,32 @@ ivec4 cx_material(uint flags) {
   if (dot(n, v) < 0.0) n = -n;  // the hull and cockpit have double-sided materials
   vec3 r = reflect(-v, n);
 
-  // Follow the venue's key light. Broad sky and ground fill keep the silhouette readable in tunnels.
-  vec3 l = normalize(v_tc[6]);
+  // The race light, ambient register and atmospheric colour belong to the
+  // current view. Use them for a broad, low-frequency environment on the paint.
+  vec3 l = v_tc[6] * inversesqrt(max(dot(v_tc[6],v_tc[6]), 1e-6));
   vec3 key = v_tc[7];
-  vec3 fill = mix(vec3(0.14, 0.15, 0.21), vec3(0.68, 0.73, 0.93), n.y * 0.5 + 0.5);
-  vec3 diffuse = base * (1.0 - 0.70 * metal) * (fill + key * max(dot(n, l), 0.0));
+  vec3 ambient = vec3(pu.konst[2].rgb) / 255.0;
+  vec3 haze = pu.fog_color.rgb / 255.0;
+  vec3 zenith = vec3(.43,.48,.61) + .21 * ambient + .12 * key + .11 * haze;
+  vec3 ground = vec3(.104,.114,.153) + .10 * ambient;
+  vec3 fill = mix(ground, zenith, n.y * .5 + .5);
+  vec3 diffuse = base * (1.0 - .63 * metal) * (fill + key * max(dot(n,l),0.0));
 
-  // Approximate the studio reflections with a cool sky and two strip lights in view space.
-  // Rough surfaces broaden and dim the highlights. A separate clear coat retains a narrow glint.
+  // Broaden the horizon and the reflection of the directional source with
+  // roughness. The outer varnish has its own narrower, energy-limited lobe.
   float blur = rough * rough;
   float gloss = 1.0 - rough;
-  vec3 sky = mix(vec3(0.012, 0.016, 0.028), vec3(0.11, 0.18, 0.34), smoothstep(-0.2, 0.4, r.y));
-  float roof = 1.0 - smoothstep(0.018, 0.055 + blur, abs(r.x + 0.29 * r.z - 0.21));
-  float rim = 1.0 - smoothstep(0.02, 0.075 + blur, abs(r.y - 0.18 * r.x - 0.27));
-  vec3 strips = vec3(0.91, 0.96, 1.0) * roof * max(r.y, 0.0) + vec3(0.48, 0.71, 1.0) * rim * abs(r.x);
-  float angle = max(0.0, 1.0 - dot(r, l));
-  float spec = 1.0 / (1.0 + angle / (0.008 + blur * blur));
-  float edge = pow(max(1.0 - dot(n, v), 0.0), 5.0);
-  vec3 fresnel = mix(mix(vec3(0.035), base, metal), vec3(1.0), edge * gloss);
-  vec3 reflection = fresnel * (sky + gloss * gloss * (3.0 * strips + 6.0 * key * spec * spec));
-  reflection += coat * (0.04 + 0.96 * edge) * (sky + 3.0 * strips + key * (8.0 / (1.0 + 500.0 * angle)));
+  vec3 sky = mix(.13 * ground, .37 * zenith, smoothstep(-.2-blur,.42+blur,r.y));
+  float horizon = 1.0 - smoothstep(.01,.12+blur,abs(r.y));
+  sky += (.13 + .35*haze) * horizon * gloss;
+  float angle = max(0.0,1.0-dot(r,l));
+  float spec = 1.0 / (1.0 + angle / (.009 + blur * blur));
+  float edge = pow(max(1.0-dot(n,v),0.0),5.0);
+  vec3 fresnel = mix(mix(vec3(.035), base, metal), vec3(1.0), edge * gloss);
+  vec3 reflection = fresnel * (sky + gloss * gloss * 5.2 * key * spec * spec);
+  reflection += coat * (.04 + .96*edge) * (sky + key * (5.8 / (1.0 + 420.0 * angle)));
+  // A glass edge reflects more of the environment and transmits less of the cabin.
+  if (pigment.a < .99 && coat > .95) pigment.a = mix(pigment.a,.96,edge);
 
   // Compress the highlights and emissive lamps into the gamma-encoded EFB, then apply game colour effects.
   vec3 linear = (diffuse + reflection) * orm.r + 4.0 * v_c1.rgb;

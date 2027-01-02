@@ -9439,6 +9439,38 @@ static inline GmaModel* sel_machine_disp_part_model(const SelMachineDispRecord* 
     return gma != NULL ? gma->models[0].model : NULL;
 }
 
+/* Only tag 1 is painted on the high-detail Garage meshes. The colour editor
+ * can cycle the active swatch, so resolve by tag just like the GX callback. */
+void sel_machine_disp_draw_cx_part(s16 kind, s16 id, f32 alpha, GXPortReactor reactor) {
+    GXColor paint = {255,255,255,255};
+    for (s16 i = 0; i < SEL_PART_COLOR_NUM; ++i) {
+        u32 value = machine_color_resolve(kind, id, i);
+        if ((u8)value == 1) {
+            paint = (GXColor){(u8)(value >> 24), (u8)(value >> 16), (u8)(value >> 8), 255};
+            break;
+        }
+    }
+    objput_apply_draw_state(&g_model_draw_state);
+    GXPortDrawMachinePart(id, paint, alpha, g_model_draw_state.color_mul, g_model_draw_state.color_add, reactor);
+    objput_reset_draw();
+    objput_enable_custom_tex_mtx(0);
+}
+
+static void sel_machine_disp_part_draw(GmaModel* model, s16 kind, s16 id, s32 direct, f32 alpha) {
+    /* Individual parts can be previewed before a full machine exists. Keep
+     * the emblem projection pass, sorted fades and race shadow masks on GX. */
+    if (direct && g_game_mode == MD_CUSTOMIZE && g_game_submode != SMD_CUST_PASTE && GXPortMachinePartReady(id)) {
+        sel_machine_disp_draw_cx_part(kind, id, alpha, (GXPortReactor){0});
+        return;
+    }
+    machine_color_begin(kind, id);
+    if (direct)
+        objput_draw_model(model);
+    else
+        objput_draw_model_sorted(model);
+    machine_color_end();
+}
+
 /* Draws the body of disp (the first body part with a model in slot `color`) with matrix A in its part colours;
  * alpha below 1: translucent (objput_set_alpha), the model sorted by depth unless opaque. Then *cockpit_pos and
  * *booster_pos get where the cockpit and the booster go on it. */
@@ -9463,13 +9495,7 @@ void sel_machine_disp_draw_body_ex(SelMachineDisp* disp, Vec** cockpit_pos, Vec*
             continue;
         }
         gxutil_load_mtxa();
-        machine_color_begin(0, record->part_id);
-        if (full || opaque) {
-            objput_draw_model(model);
-        } else {
-            objput_draw_model_sorted(model);
-        }
-        machine_color_end();
+        sel_machine_disp_part_draw(model, 0, record->part_id, full || opaque, alpha);
         *cockpit_pos = sel_machine_disp_get_cockpit_pos(disp);
         *booster_pos = sel_machine_disp_get_booster_pos(disp);
         break;
@@ -9514,13 +9540,7 @@ void sel_machine_disp_draw_cockpit_ex(SelMachineDisp* disp, const Vec* pos, s16 
         }
         mathutil_mtxA_translate(pos);
         gxutil_load_mtxa();
-        machine_color_begin(1, record->part_id);
-        if (full || opaque) {
-            objput_draw_model(model);
-        } else {
-            objput_draw_model_sorted(model);
-        }
-        machine_color_end();
+        sel_machine_disp_part_draw(model, 1, record->part_id, full || opaque, alpha);
     }
 }
 
@@ -9562,13 +9582,7 @@ void sel_machine_disp_draw_booster_ex(SelMachineDisp* disp, const Vec* pos, s16 
         }
         mathutil_mtxA_translate(pos);
         gxutil_load_mtxa();
-        machine_color_begin(2, record->part_id);
-        if (full || opaque) {
-            objput_draw_model(model);
-        } else {
-            objput_draw_model_sorted(model);
-        }
-        machine_color_end();
+        sel_machine_disp_part_draw(model, 2, record->part_id, full || opaque, alpha);
     }
 }
 

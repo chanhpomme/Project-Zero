@@ -9,6 +9,7 @@
 /* clang-format off */
 #include "game.h"
 #include "main/face.h"
+#include "main/rob.h"
 #include "dol/avdisp.h"
 #include "dol/avdisp_mat.h"
 #include "dol/avfile.h"
@@ -796,7 +797,13 @@ void face_disp(void* arg) {
                     mathutil_mtxA_rotate_y((s16)((s16)(s32)(10430.378f * shake_y) * 2));
                 }
                 gxutil_load_mtxa();
+                GXPortPilot costume;
+                BOOL enhanced = rob_bind_costume(&costume, sel_machine_get_model(slot->machine), ROB_PILOT_PORTRAIT,
+                                                 work->tpls[car]);
                 objput_draw_model(model);
+                if (enhanced) {
+                    GXPortSetPilot(NULL);
+                }
             }
             GXCopyTex(slot->tex, GX_TRUE);
         }

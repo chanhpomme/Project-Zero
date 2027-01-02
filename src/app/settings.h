@@ -79,6 +79,8 @@ struct Settings {
   int when_not_in_front = kKeepRunning;
   // [fzero_cx]
   bool blue_falcon_2026 = false;
+  bool enhanced_machines = false;
+  bool enhanced_pilots = false;
   // Older saves with the model enabled already use both exhaust effects.
   bool falcon_acceleration = true;
   bool falcon_boost = true;

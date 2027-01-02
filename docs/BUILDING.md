@@ -110,15 +110,23 @@ The **Blue Falcon 2026** switch uses a local copy of the Race model. Put the exp
 SDL 3.4 or newer decodes the embedded PNGs. An optional `preview.rgba` in the same source folder
 supplies the launcher image (640 × 352 pixels, RGBA8, top row first).
 
+For [the other 40 machines and all 75 Garage parts](MACHINES.md), run
+`python3 tools/fzero_cx/fleet.py --data build/cx/data --all --jobs 4` before rebuilding.
+The local data folder supplies both `files/vehicle` and `files/vehicle_parts`.
+CMake copies the generated packs into `fzero-cx/machines` and `fzero-cx/machines/parts`.
+
 The independent **Cockpit view** option uses `Blue-Falcon-Cockpit.glb` in the same folder. CMake
 packs it into `fzero-cx/cockpit.cx`. To regenerate the editable AX interior from its measured profiles,
 run the following in the repository root before configuring.
 
 ```sh
 python3 tools/fzero_cx/cockpit_model.py out/Blue-Falcon-Race/Blue-Falcon-Cockpit.glb
+# Optional matching shells for the rest of the roster and garage cockpit parts
+python3 tools/fzero_cx/cockpit_fleet.py
 ```
 
-The exporter uses Python's standard library and runs without the local AX reference images.
+Both exporters use Python's standard library and run without the local AX reference images.
+See [cockpit shells](MACHINES.md#cockpit-shells) to adjust or rebuild individual interiors.
 The GLB contains geometry and materials, with no image maps. Short-range
 ambient occlusion is stored in `COLOR_0`. The renderer calculates reflections from the smoothed
 normals, camera and course lights. Preserve the `extras.cxSurface` IDs and `TEXCOORD_0` values

@@ -448,10 +448,12 @@ void run_pilot_scene() {
   GXLoadTexObj(&surface, GX_TEXMAP1);
   GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP1, GX_COLOR0A0);
   GXSetChanMatColor(GX_COLOR0A0, {255, 255, 255, 255});
-  const void* images[GX_PORT_FALCON_IMAGES] = {};
+  GXPortPilot pilot{};
+  pilot.count = 2;
+  pilot.finishes = "-F";
   auto draw = [&](const char* name, bool enabled) {
     begin_scene(name);
-    if (enabled) GXPortFalconPilot(images);
+    if (enabled) GXPortSetPilot(&pilot);
     GXBegin(GX_QUADS, GX_VTXFMT0, 4);
     for (int i = 0; i < 4; ++i) {
       bool right = i == 1 || i == 2, bottom = i >= 2;
@@ -461,15 +463,15 @@ void run_pilot_scene() {
       GXTexCoord2f32(right, bottom);
     }
     GXEnd();
-    if (enabled) GXPortFalconPilot(nullptr);
+    if (enabled) GXPortSetPilot(nullptr);
     finish_frame();
   };
   draw("pilot_original", false);
   const auto original = g_img;
-  images[1] = g_i8;
+  pilot.images[1] = g_i8;
   draw("pilot_other_image", true);
   check(g_img == original, "unrelated pilot images retain GX shading");
-  images[1] = g_rgba8;
+  pilot.images[1] = g_rgba8;
   draw("pilot_cuff", true);
   const auto cuff = g_img;
   check(cuff != original, "the bound gauntlet receives the costume material");
@@ -477,6 +479,19 @@ void run_pilot_scene() {
   GXSetTevColor(GX_TEVREG1, {0, 0, 0, 0});
   draw("pilot_cuff_pose", true);
   check(g_img == cuff, "unused registers cannot turn the posed model white");
+  pilot.finishes = "-C";
+  draw("pilot_cloth", true);
+  const auto cloth = g_img;
+  check(cloth != original, "the costume atlas selects the woven material");
+  pilot.finishes = "-M";
+  draw("pilot_metal", true);
+  check(cloth != g_img, "different pilots can use the same slot for cloth and metal");
+  pilot.portrait = GX_TRUE;
+  draw("pilot_portrait", true);
+  check(g_img != original, "race portraits use the pilot materials");
+  pilot.finishes = "--";
+  draw("pilot_prop", true);
+  check(g_img == original, "unclassified layers keep their original shading");
   draw("pilot_restored", false);
   check(g_img == original, "ending the pilot restores the original material");
 }
@@ -1664,17 +1679,23 @@ void run_post_bench(render::PostAA mode, const char* name) {
 // ---- 0.8.1: the EFB alpha's rules (constant destination alpha, copies to RGB5A3)
 #include "scene_alpha_rules.cpp"
 #include "scene_cockpit.cpp"
+#include "scene_machines.cpp"
 
 }  // namespace
 
 int main(int argc, char** argv) {
   const char* cockpit = nullptr;
+  const char* machines = nullptr;
   bool wide = false, opengl = false, post_bench = false;
   const char* post = nullptr;  // "--post fxaa|smaa": only the post-process smoothing scenes (run_post_scenes)
   // 0.4.0: "--textures", "--shadow", "--window", "--console-colour", "--v040-all", "--present-bench"; 0.6.0:
   // "--copy-to-memory", "--copy-to-memory-bench" (each runs only its own scenes)
   std::string v040;
   for (int i = 1; i < argc; i++) {
+    if (std::strcmp(argv[i], "--machines") == 0 && i + 1 < argc) {
+      machines = argv[++i];
+      continue;
+    }
     if (std::strcmp(argv[i], "--cockpit") == 0 && i + 1 < argc) {
       cockpit = argv[++i];
       continue;
@@ -1720,6 +1741,12 @@ int main(int argc, char** argv) {
   static uint8_t fifo[64 * 1024];
   GXInit(fifo, sizeof fifo);
   make_textures();
+  if (machines) {
+    run_machine_scene(machines);
+    std::printf("%d machine checks, %d failures\n", checks, failures);
+    render::shutdown();
+    return failures ? 1 : 0;
+  }
   if (cockpit) {
     run_cockpit_scene(cockpit);
     std::printf("%d cockpit checks, %d failures\n", checks, failures);

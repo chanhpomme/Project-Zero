@@ -1,22 +1,26 @@
-// Captain Falcon's high-detail ROB model. The game has already evaluated
+// Animated ROB models and race portraits. The game has already evaluated
 // the body, face, hand and accessory motions when their GX batches arrive.
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <string_view>
 
+#include "../render.h"
 #include "gx_internal.h"
 
 namespace fzgx::render::gx {
 namespace {
 
-// The image slots belong to falcon's high-detail TPL, not the backend's
-// texture cache. Auxiliary environment maps and unrelated props pass through.
+bool enabled = false;
+
+// Only the base image on map 1 selects a material. Ignore untextured
+// effects, texture animations without normals, and unrelated props.
 int costume_slot(const DrawCall& dc) {
   if (!dc.tex[1] || !g.texmap[1].image || dc.rs.topology != Topology::Triangles || (dc.pu->stage[0][2] & 255) != 0x10 ||
-      dc.vu->counts[2] || dc.pu->efb[2] != 0)
+      dc.vu->counts[1] > 4 || dc.vu->counts[2] || dc.vu->counts[3] || dc.pu->efb[2] != 0)
     return -1;
-  for (int i : {0, 1, 2, 3, 5, 6, 7, 8, 9, 11, 12, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29}) {
-    if (g.texmap[1].image == g.falcon_images[i]) return i;
+  for (unsigned i = 0; i < g.pilot->count; ++i) {
+    if (g.texmap[1].image == g.pilot->images[i]) return int(i);
   }
   return -1;
 }
@@ -30,32 +34,39 @@ void unit(float* n) {
 // Resolve each corner's own bone before blending. In particular a midpoint
 // across an elbow must not use the position matrix of either endpoint.
 GpuVertex pose(const GpuVertex& v, const VertexUniforms& vu) {
-  GpuVertex p{};
+  GpuVertex p = v;
+  p.mtx[0] = 0;
   unsigned row = std::min<unsigned>(v.mtx[0], 61);
   for (unsigned r = 0; r < 3; ++r) {
     const auto& m = vu.posmtx[row + r];
     p.pos[r] = dot(m, v.pos) + m[3];
+    p.nrm[r] = p.bin[r] = p.tan[r] = 0;
     for (unsigned c = 0; c < 3; ++c) {
       unsigned j = ((row & 31) + r) * 3 + c;
-      p.nrm[r] += vu.nrmmtx[j / 4][j % 4] * v.nrm[c];
+      const float scale = vu.nrmmtx[j / 4][j % 4];
+      p.nrm[r] += scale * v.nrm[c];
+      p.bin[r] += scale * v.bin[c];
+      p.tan[r] += scale * v.tan[c];
     }
   }
   unit(p.nrm);
-  for (int i = 0; i < 2; ++i) {
-    p.tex[0][i] = v.tex[0][i];
-    p.tex[1][i] = v.tex[1][i];
-  }
   return p;
 }
 
 GpuVertex interpolate(const GpuVertex& a, const GpuVertex& b, float t) {
-  GpuVertex p{};
+  GpuVertex p = a;
   for (int i = 0; i < 3; ++i) {
     p.pos[i] = a.pos[i] * (1 - t) + b.pos[i] * t;
     p.nrm[i] = a.nrm[i] * (1 - t) + b.nrm[i] * t;
+    p.bin[i] = a.bin[i] * (1 - t) + b.bin[i] * t;
+    p.tan[i] = a.tan[i] * (1 - t) + b.tan[i] * t;
   }
   unit(p.nrm);
-  for (int i = 0; i < 2; ++i)
+  for (int i = 0; i < 4; ++i) {
+    p.col0[i] = uint8_t(a.col0[i] * (1 - t) + b.col0[i] * t + .5f);
+    p.col1[i] = uint8_t(a.col1[i] * (1 - t) + b.col1[i] * t + .5f);
+  }
+  for (int i = 0; i < 8; ++i)
     for (int j = 0; j < 2; ++j) p.tex[i][j] = a.tex[i][j] * (1 - t) + b.tex[i][j] * t;
   return p;
 }
@@ -71,7 +82,7 @@ struct PilotMesh {
   std::vector<uint32_t> indices, order, point;
   std::vector<Edge> edges;
 
-  void subdivide(const DrawCall& dc) {
+  void subdivide(const DrawCall& dc, bool falcon) {
     const uint32_t nv = dc.vertex_count, ni = dc.index_count;
     verts.resize(nv + ni);
     order.resize(nv);
@@ -79,7 +90,13 @@ struct PilotMesh {
     edges.resize(ni);
     indices.clear();
     indices.reserve(ni * 4);
-    for (uint32_t i = 0; i < nv; ++i) verts[i] = pose(dc.vertices[i], *dc.vu);
+    for (uint32_t i = 0; i < nv; ++i) {
+      verts[i] = pose(dc.vertices[i], *dc.vu);
+      if (falcon) {
+        // Reserved for the embossed cuff profile and the CX vertex shader.
+        std::memset(verts[i].tex + 2, 0, 2 * sizeof(verts[i].tex[0]));
+      }
+    }
 
     // GX strips duplicate vertices across UV seams. Match positions first,
     // keeping each face's UVs and shading normals on its own side.
@@ -170,12 +187,19 @@ struct PilotMesh {
 };
 }  // namespace
 
-bool draw_falcon_pilot(Backend& be, DrawCall& dc) {
+bool draw_pilot(Backend& be, DrawCall& dc) {
   int slot = costume_slot(dc);
   if (slot < 0) return false;
+  // Index order matches cx_costume in cx_material.glsl. Unknown layers
+  // (mouth interiors, scrolls and props) retain their authored GX program.
+  constexpr std::string_view finishes = "SHCTVLAMPGEDRBK";
+  const char code = g.pilot->finishes[slot];
+  const bool falcon = code == 'F';
+  const size_t finish = finishes.find(code);
+  if (!falcon && finish == finishes.npos) return false;
   static PilotMesh mesh;
-  mesh.subdivide(dc);
-  if (slot == 1 || slot == 25) {
+  mesh.subdivide(dc, falcon);
+  if (falcon && (slot == 1 || slot == 25)) {
     size_t count = mesh.indices.size();
     float scale = std::sqrt(dot(g.vu.posmtx[0], g.vu.posmtx[0]));
     if (slot == 1) {
@@ -187,7 +211,9 @@ bool draw_falcon_pilot(Backend& be, DrawCall& dc) {
     }
   }
   VertexUniforms vu = *dc.vu;
-  vu.counts[2] = 1;
+  // Mode 4 carries view normals in spare texgen 4 while retaining the
+  // game's vertex colours, lighting, texture matrices and TEV stages.
+  vu.counts[2] = falcon ? 1 : 4;
   vu.counts[3] = 0;
   for (int r = 0; r < 3; ++r) {
     for (int c = 0; c < 4; ++c) vu.posmtx[r][c] = r == c;
@@ -196,9 +222,15 @@ bool draw_falcon_pilot(Backend& be, DrawCall& dc) {
       vu.nrmmtx[i / 4][i % 4] = r == c;
     }
   }
-  PixelUniforms pu = cx_uniforms(vu.mat[0][3]);
-  pu.regs[0][0] = slot;
-  pu.efb[2] = 1025.f;
+  PixelUniforms pu = *dc.pu;
+  if (falcon) {
+    pu = cx_uniforms(vu.mat[0][3]);
+    pu.regs[0][0] = slot;
+    pu.efb[2] = 1025.f;
+  } else {
+    pu.efb[2] = 2048.f;
+    pu.efb[3] = float(finish + (g.pilot->portrait ? 16 : 0));
+  }
   dc.vu = &vu;
   dc.pu = &pu;
   dc.vu_version = ++g.vu_version;
@@ -213,8 +245,12 @@ bool draw_falcon_pilot(Backend& be, DrawCall& dc) {
   return true;
 }
 
-extern "C" void GXPortFalconPilot(const void* const* images) {
+extern "C" GXBool GXPortPilotsEnabled() { return enabled; }
+
+extern "C" void GXPortSetPilot(const GXPortPilot* pilot) {
   flush();
-  g.falcon_images = images;
+  g.pilot = pilot;
 }
 }  // namespace fzgx::render::gx
+
+void fzgx::render::set_enhanced_pilots(bool value) { gx::enabled = value; }

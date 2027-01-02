@@ -120,7 +120,7 @@ need "$vulkan_core" "the Vulkan headers the build used (Vulkan_INCLUDE_DIR of $b
 
 contents="$out/$exe.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Frameworks" "$contents/Resources"
-if [ "$release" = 0 ] && { [ -f "$build/src/app/fzero-cx/blue-falcon.cx" ] || [ -f "$build/src/app/fzero-cx/cockpit.cx" ]; }; then
+if [ "$release" = 0 ] && { [ -f "$build/src/app/fzero-cx/blue-falcon.cx" ] || [ -f "$build/src/app/fzero-cx/cockpit.cx" ] || [ -d "$build/src/app/fzero-cx/machines" ]; }; then
   cp -R "$build/src/app/fzero-cx" "$contents/Resources/"
 elif [ -f "$build/src/app/fzero-cx/twist-night.png" ]; then
   # The course art is independent of the optional local model exports.

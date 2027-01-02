@@ -62,6 +62,19 @@ machine is on the course (`car_course_update`), the ranking (`car_rank_update`),
    rolling start `car_grid_place_all_speed`); during the respawn of a machine that left the course stcoli.c finds its
    place on the middle of the track with `car_place_on_track_center` ([collision](collision.md)).
 
+## Enhanced exteriors
+
+The [local machine build guide](../MACHINES.md) covers CX02 packs, paint variants, movable parts and
+the procedure for fitting engine outlets. The 40 models share the Blue Falcon material path. Each
+packs its own rest translations in slot 0 order. Near racers and menu views use the original pose
+functions in that order. The two distant race slots keep the original geometry and burner sprites.
+
+Garage models use the same material path for 25 bodies, 25 cockpit modules and 25 boosters.
+The CX02 ID is 41 plus the part number. In races, `car_port_uses_cx` checks all three records
+together. The original FMI attachments position the cockpit and booster relative to the body.
+The booster transform also positions the exhaust. Each nozzle stores its own direction for
+splayed clusters. Both draw paths read the same saved paint through `machine_color_resolve`.
+
 ## Burners and markers
 
 - `main/burner.c`: the jet flames at the back of the machines. `car_models_create` creates one `Burner` per burner
@@ -88,15 +101,15 @@ Enable **F-ZERO CX → Camera → Cockpit view** in the launcher or in-game menu
 once beyond GX's first-person view. Down returns to that view. With the default starting camera, two taps of
 Up enter the cockpit. The usual camera assignments still apply if the player remapped them.
 
-The option uses the AX-style Blue Falcon interior for every machine. The exterior model choice stays independent.
-The installed `cockpit.cx` supplies the windscreen, instrument panel and steering assembly.
-The dashboard corners turn back along the seat into two tapered rails about 81 cm apart.
-A vented top deck runs from these rails to the painted canopy rim. The rim follows the selected
-Blue Falcon colour. The three displays sit inside raised bezels, with a fixed bearing and flexible
-boot behind the steering wheel.
-The windscreen follows the shallow arch and two side folds of the Blue Falcon's exterior glass.
-The roof frame sits above the driver's forward view.
-Without that file, the camera cycle stays unchanged. Split screen, cinematic cameras and replays keep
+Every machine shares the AX steering wheel, hub, lights and two paddles from `cockpit.cx`.
+The [shells](../MACHINES.md#cockpit-shells) in `fzero-cx/cockpits` supply the fixed dashboard,
+side rails, frame and glass. Each follows the selected machine and its paint. Garage builds
+use the fitted cockpit part and its saved colour. The three displays stay at the same mounting
+points for legibility. The exterior model choice stays independent.
+
+Blue Falcon uses the original shell in `cockpit.cx`, with tapered rails about 81 cm apart and a
+shallow arched windscreen. It also serves as the fallback for a missing shell.
+Without `cockpit.cx`, the camera cycle stays unchanged. Split screen, cinematic cameras and replays keep
 the original views. The cockpit selection lasts through rescues and retries within the race.
 
 All nine Story missions support this camera. The windscreen keeps mission prompts, targets

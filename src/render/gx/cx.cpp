@@ -1,4 +1,4 @@
-// Local CX01 exports (tools/fzero_cx/pack.py). The exterior uses GX model space,
+// Local CX exports (tools/fzero_cx/pack.py). The exterior uses GX model space,
 // the cockpit uses the driver's view space. Each is uploaded once per renderer.
 #include "gx_internal.h"
 
@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <fstream>
 #include <memory>
+#include <unordered_map>
 
 namespace fzgx::render {
 namespace {
@@ -33,11 +34,29 @@ constexpr uint32_t kStrafeLeft = 8, kStrafeRight = 16;
 // Lip centres of the four Race Edition nozzles, GX model space (+Z aft).
 constexpr float kJetX = 0.64685f, kJetY = 0.323f, kJetDy = 0.10774f, kJetZ = 1.82156f;
 
+// CX02 extends the batch flags with a base image followed by three alternate
+// paint schemes, and independent GX wrap modes at bits 6 and 8.
+constexpr uint32_t kLiveries = 32, kWrapMask = 0x3c0, kMarquee = 1024;
+struct Jet {
+  float x, y, z, radius;
+  float burner[3];
+};
+static_assert(sizeof(Jet) == 28);
+
 struct Batch : gx::StaticMesh {
+  int paint = -1;
   TexId textures[3] = {};
   uint32_t flags = 0;
 };
 struct Model {
+  bool garage = false;
+  bool assembly = false;  // CX02, including Garage bodies and cockpits with no exhaust
+  uint32_t parts = 0, nozzles = 0;
+  float rest[3][3] = {};
+  Jet jets[8] = {};
+  float axes[8][3] = {};
+  float halos[8] = {};
+  uint8_t paint[4][3] = {};
   std::vector<TexId> images;
   std::vector<Batch> batches;
 
@@ -45,12 +64,20 @@ struct Model {
   void release() {
     for (auto& b : batches)
       if (b.buffer) gx::backend()->destroy_static_buffer(b.buffer);
-    for (TexId id : images) gx::backend()->destroy_texture(id);
+    if (!garage)
+      for (TexId id : images) gx::backend()->destroy_texture(id);
+    garage = false;
+    assembly = false;
+    parts = nozzles = 0;
     batches.clear();
     images.clear();
   }
 };
-Model exterior, interior;
+Model exterior, interior, machines[41], modules[75], cabins[41 + 25];
+constexpr int kModuleBase = std::size(machines);
+// All 75 modules reference the same handful of common maps. Match the
+// complete PNG so edited packs can replace any one of them independently.
+std::unordered_map<std::string, TexId> garage_images;
 BlueFalconOptions falcon;
 bool cockpit = false;
 bool cockpit_boost = false;
@@ -86,12 +113,12 @@ TexId gx::upload_mips(Backend& be, unsigned w, unsigned h, uint8_t* p) {
 }
 
 namespace {
-TexId load_image(Backend& be, std::istream& in, size_t& pixels_left, uint32_t image_bytes = 0) {
+TexId load_image(Backend& be, std::istream& in, size_t& pixels_left, uint32_t image_bytes = 0, bool garage = false) {
 #if SDL_VERSION_ATLEAST(3, 4, 0)
   uint32_t size = image_bytes;
   if (!size && !read_bytes(in, &size, sizeof size)) return 0;
   if (size < 24 || size > 32 * 1024 * 1024) return 0;
-  std::vector<uint8_t> bytes(size);
+  std::string bytes(size, 0);
   if (!read_bytes(in, bytes.data(), size)) return 0;
   // Bound the PNG dimensions before the decoder allocates its output.
   auto dimension = [&](int offset) {
@@ -103,25 +130,44 @@ TexId load_image(Backend& be, std::istream& in, size_t& pixels_left, uint32_t im
   if (!w || !h || w > 4096 || h > 4096 || w * h > pixels_left) return 0;
   if (!image_bytes && (!std::has_single_bit(w) || !std::has_single_bit(h))) return 0;
   pixels_left -= w * h;
+  if (garage) {
+    auto existing = garage_images.find(bytes);
+    if (existing != garage_images.end()) return existing->second;
+  }
   using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
   Surface png(SDL_LoadPNG_IO(SDL_IOFromConstMem(bytes.data(), bytes.size()), true), SDL_DestroySurface);
   if (!png || png->w != (int)w || png->h != (int)h) return 0;
   Surface rgba(SDL_ConvertSurface(png.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
   if (!rgba || rgba->pitch != (int)w * 4) return 0;
-  return gx::upload_mips(be, w, h, static_cast<uint8_t*>(rgba->pixels));
+  TexId id = gx::upload_mips(be, w, h, static_cast<uint8_t*>(rgba->pixels));
+  if (garage && id) garage_images.emplace(std::move(bytes), id);
+  return id;
 #else
   // Older SDL releases have no PNG decoder. Preserve the stock rendering path on those builds.
   return 0;
 #endif
 }
 
-bool read_batch(std::istream& in, const std::vector<TexId>& images, Batch& b) {
+bool read_batch(std::istream& in, const Model& model, Batch& b) {
+  const auto& images = model.images;
+  const uint32_t extra = model.assembly ? kLiveries | kWrapMask | kMarquee : 0;
   Group group;
   if (!read_bytes(in, &group, sizeof group) || !group.vertices || group.vertices > 100000 ||
       !group.indices || group.indices % 3 || group.indices > 300000 ||
-      (group.flags & ~(kBlend | kSteering | kRepeat | kStrafeLeft | kStrafeRight)))
+      (group.flags & ~(kBlend | kSteering | kRepeat | kStrafeLeft | kStrafeRight | extra)))
     return false;
   b.flags = group.flags;
+  if (model.assembly) {
+    if ((b.flags & kMarquee) && (group.images[0] < 0 || group.images[1] < 0)) return false;
+    if (((b.flags >> 6) & 3) > GX_MIRROR || ((b.flags >> 8) & 3) > GX_MIRROR ||
+        (b.flags & kStrafeRight && model.parts < 3) || (b.flags & kStrafeLeft && model.parts < 2) ||
+        (b.flags & kSteering && model.parts < 1))
+      return false;
+    if (b.flags & kLiveries) {
+      b.paint = group.images[0];
+      if (b.paint < 0 || b.paint > (int)images.size() - 4) return false;
+    }
+  }
   for (int i = 0; i < 3; ++i) {
     int index = group.images[i];
     if (index < -1 || index >= (int)images.size()) return false;
@@ -144,13 +190,28 @@ bool read_batch(std::istream& in, const std::vector<TexId>& images, Batch& b) {
     std::memcpy(&v.tex[1], a.material, sizeof a.material);
     // Two spare attributes: the emissive insert and the falloff of its light on nearby metal.
     // Compute once on upload. The tail lamps and the blue strips on the fins stay independent.
-    const float x = std::abs(v.pos[0]) - kJetX, y = std::abs(v.pos[1] - kJetY) - kJetDy;
-    const float z = v.pos[2] - kJetZ;
-    const float r2 = x * x + y * y;
-    if (r2 < 0.085f * 0.085f && std::abs(z) < 0.075f && a.emission[2] == 255)
-      v.tex[3][0] = 1.0f;
-    else if (z > -0.24f && z < 0.02f)
-      v.tex[3][1] = std::exp(-55.0f * r2 - 60.0f * z * z);
+    if (model.assembly) {
+      for (uint32_t j = 0; j < model.nozzles; ++j) {
+        const auto& jet = model.jets[j];
+        const float dx = (v.pos[0] - jet.x) / jet.radius, dy = (v.pos[1] - jet.y) / jet.radius;
+        const float z = (v.pos[2] - jet.z) / jet.radius;
+        const auto& axis = model.axes[j];
+        const float dz = dx * axis[0] + dy * axis[1] + z * axis[2];
+        const float r2 = std::max(0.f, dx * dx + dy * dy + z * z - dz * dz);
+        if (r2 < 0.81f && std::abs(dz) < 0.25f && a.emission[2] == 255)
+          v.tex[3][0] = 1.0f;
+        else if (dz > -1.6f && dz < 0.25f)
+          v.tex[3][1] = std::max(v.tex[3][1], std::exp(-0.88f * r2 - 1.6f * dz * dz));
+      }
+    } else {
+      const float x = std::abs(v.pos[0]) - kJetX, y = std::abs(v.pos[1] - kJetY) - kJetDy;
+      const float z = v.pos[2] - kJetZ;
+      const float r2 = x * x + y * y;
+      if (r2 < 0.085f * 0.085f && std::abs(z) < 0.075f && a.emission[2] == 255)
+        v.tex[3][0] = 1.0f;
+      else if (z > -0.24f && z < 0.02f)
+        v.tex[3][1] = std::exp(-55.0f * r2 - 60.0f * z * z);
+    }
     v.mtx[0] = b.flags & kStrafeLeft    ? GX_PNMTX2
                : b.flags & kStrafeRight ? GX_PNMTX3
                : b.flags & kSteering    ? GX_PNMTX1
@@ -162,26 +223,81 @@ bool read_batch(std::istream& in, const std::vector<TexId>& images, Batch& b) {
          *std::max_element(b.indices.begin(), b.indices.end()) < group.vertices;
 }
 
-bool read_model(Backend& be, std::ifstream& in, Model& model, const char* name) {
+bool read_model(Backend& be, std::ifstream& in, Model& model, const char* name, int machine, bool cabin) {
   char magic[4];
   uint32_t ni, nb;
-  if (!read_bytes(in, magic, 4) || std::memcmp(magic, "CX01", 4) || !read_bytes(in, &ni, sizeof ni) ||
-      !read_bytes(in, &nb, sizeof nb) || ni > 32 || !nb || nb > 64)
+  const char* format = cabin ? "CX03" : machine >= 0 ? "CX02" : "CX01";
+  if (!read_bytes(in, magic, 4) || std::memcmp(magic, format, 4) || !read_bytes(in, &ni, sizeof ni) ||
+      !read_bytes(in, &nb, sizeof nb) || ni > (machine >= 0 ? 96u : 32u) || !nb || nb > 64)
     return false;
-  size_t pixels_left = 32 * 1024 * 1024;
+  if (cabin) {
+    uint32_t id;
+    if (ni || nb != 2 || !read_bytes(in, &id, sizeof id) || id != (uint32_t)machine ||
+        !read_bytes(in, model.paint, sizeof model.paint))
+      return false;
+  } else if (machine >= 0) {
+    model.assembly = true;
+    model.garage = machine >= kModuleBase;
+    const bool powered = !model.garage || machine >= kModuleBase + 50;
+    uint32_t id;
+    if (!read_bytes(in, &id, sizeof id) || id != (uint32_t)machine ||
+        !read_bytes(in, &model.parts, 4) || model.parts > std::size(model.rest) ||
+        (model.garage && model.parts) || !read_bytes(in, &model.nozzles, 4) ||
+        (model.nozzles != 0) != powered || model.nozzles > std::size(model.jets) ||
+        !read_bytes(in, model.rest, model.parts * sizeof(model.rest[0])) ||
+        !read_bytes(in, model.jets, model.nozzles * sizeof(Jet)))
+      return false;
+    if (model.garage && model.nozzles && !read_bytes(in, model.axes, model.nozzles * sizeof(model.axes[0])))
+      return false;
+    for (uint32_t i = 0; i < model.parts; ++i)
+      for (float v : model.rest[i])
+        if (!(std::abs(v) <= 8)) return false;
+    for (uint32_t i = 0; i < model.nozzles; ++i) {
+      const auto& jet = model.jets[i];
+      auto& axis = model.axes[i];
+      if (!model.garage) {
+        axis[0] = axis[1] = 0;
+        axis[2] = 1;
+      }
+      const float len = std::hypot(axis[0], axis[1], axis[2]);
+      if (!(axis[2] > .1f && std::abs(len - 1) < .0001f)) return false;
+      if (!(jet.radius > 0 && jet.radius < 1 && std::abs(jet.x) <= 8 && std::abs(jet.y) <= 8 &&
+            std::abs(jet.z) <= 8))
+        return false;
+      for (float v : jet.burner)
+        if (!(std::abs(v) <= 8)) return false;
+    }
+  }
+  for (uint32_t i = 0; i < model.nozzles; ++i) {
+    const auto& j = model.jets[i];
+    // The billboard expands in view space, outside the scaled model matrix.
+    // Match the Falcon's metre-wide half-extent for a typical bell. Bound
+    // the spread on small clusters and on oversized single thrusters.
+    float halo = std::clamp(j.radius / .19f, .62f, 1.15f);
+    // Keep distinct hot cores where neighbouring bells almost touch.
+    for (uint32_t n = 0; n < model.nozzles; ++n) {
+      if (n == i) continue;
+      const auto& other = model.jets[n];
+      const float spacing = std::hypot(j.x - other.x, j.y - other.y);
+      halo = std::min(halo, std::max(3.0f * j.radius, 1.36f * spacing));
+    }
+    model.halos[i] = halo;
+  }
+  size_t pixels_left = (machine >= 0 ? 8 : 32) * 1024 * 1024;
   for (uint32_t i = 0; i < ni; ++i) {
-    TexId tex = load_image(be, in, pixels_left);
+    TexId tex = load_image(be, in, pixels_left, 0, model.garage);
     if (!tex) return false;
     model.images.push_back(tex);
   }
   model.batches.resize(nb);
   size_t triangles = 0;
   for (auto& b : model.batches) {
-    if (!read_batch(in, model.images, b)) return false;
+    if (!read_batch(in, model, b)) return false;
     triangles += b.indices.size() / 3;
   }
   if (in.peek() != EOF) return false;
-  if (&model == &interior) {
+  if (cabin && (model.batches[0].flags != 0 || model.batches[1].flags != kBlend)) return false;
+  if (cabin || &model == &interior) {
     // The glass marks the start of the cockpit sequence. It is composited
     // once the live instrument readouts are available for the reflection.
     std::stable_partition(model.batches.begin(), model.batches.end(), [](const Batch& b) { return b.flags & kBlend; });
@@ -273,6 +389,11 @@ void gx::release_blue_falcon() {
   cockpit = false;
   exterior.release();
   interior.release();
+  for (auto& machine : machines) machine.release();
+  for (auto& part : modules) part.release();
+  for (auto& image : garage_images) gx::backend()->destroy_texture(image.second);
+  garage_images.clear();
+  for (auto& cabin : cabins) cabin.release();
 }
 
 // Periodic relief shared by cloud banks, dust and rock strata. Build the
@@ -381,12 +502,13 @@ TexId gx::load_twist_image(const std::filesystem::path& path) {
   return in.seekg(0) ? load_image(*backend(), in, pixels_left, size) : 0;
 }
 
-static bool ensure_model(Model& model, const std::filesystem::path& path, const char* name) {
+static bool ensure_model(Model& model, const std::filesystem::path& path, const char* name, int machine = -1,
+                         bool cabin = false) {
   if (model.loaded()) return true;
   if (!gx::backend()) return false;
   std::ifstream in(path, std::ios::binary | std::ios::ate);
   if (!in || in.tellg() > 64 * 1024 * 1024 || !in.seekg(0)) return false;
-  if (read_model(*gx::backend(), in, model, name)) return true;
+  if (read_model(*gx::backend(), in, model, name, machine, cabin)) return true;
   model.release();
   return false;
 }
@@ -395,9 +517,32 @@ bool load_blue_falcon(const std::filesystem::path& path) {
   return ensure_model(exterior, path, "Blue Falcon 2026");
 }
 
+template <size_t N>
+static int load_collection(Model (&models)[N], const std::filesystem::path& directory, bool cabin, int base = 0) {
+  int count = 0;
+  for (int i = 0; i < (int)std::size(models); ++i) {
+    if (!base && i == 6) continue;  // Blue Falcon has its own CX01 race edition.
+    char file[16];
+    std::snprintf(file, sizeof file, "%02d.cx", i);
+    if (ensure_model(models[i], directory / file, cabin ? "cockpit shell" : file, base + i, cabin)) ++count;
+  }
+  return count;
+}
+
+void load_machines(const std::filesystem::path& directory) {
+  const int count = load_collection(machines, directory, false);
+  const int parts = load_collection(modules, directory / "parts", false, kModuleBase);
+  std::printf("F-ZERO CX: loaded %d race machines and %d Garage parts alongside the optional Blue Falcon.\n", count, parts);
+}
+
 // Keep the buffers alive across live toggles for frame interpolation.
 void set_cockpit_view(bool enabled, const std::filesystem::path& path, bool boost) {
+  const bool first = !interior.loaded();
   cockpit = enabled && ensure_model(interior, path, "Blue Falcon cockpit");
+  if (first && cockpit) {
+    const int count = load_collection(cabins, path.parent_path() / "cockpits", true);
+    std::printf("F-ZERO CX: loaded %d cockpit shells with shared steering controls.\n", count);
+  }
   cockpit_boost = cockpit && boost;
   if (enabled && !cockpit) std::fprintf(stderr, "F-ZERO CX: no cockpit mesh, keeping the GX camera cycle.\n");
 }
@@ -414,6 +559,12 @@ using namespace fzgx::render;
 using namespace fzgx::render::gx;
 
 extern "C" GXBool GXPortBlueFalconReady() { return exterior.loaded(); }
+extern "C" GXBool GXPortMachineReady(int id) {
+  return (unsigned)id < std::size(machines) && machines[id].loaded();
+}
+extern "C" GXBool GXPortMachinePartReady(int id) {
+  return (unsigned)id < std::size(modules) && modules[id].loaded();
+}
 extern "C" int GXPortCockpitEnabled() { return cockpit; }
 extern "C" int GXPortCockpitBoostEnabled() { return cockpit_boost; }
 
@@ -433,10 +584,11 @@ extern "C" GXBool GXPortBlueFalconUsesExhaust(GXBool boosting) {
   return boosting ? falcon.boost : falcon.acceleration;
 }
 
-// Two depth-tested plumes and one shared lens halo per burner, in the same draw.
-extern "C" void GXPortDrawBlueFalconExhaust(const Mtx body, f32 alpha, GXBool right, GXPortReactor reactor) {
+// One halo per draw. Blue Falcon groups two adjacent plumes per halo.
+static void draw_exhaust(const Mtx body, f32 alpha, bool right, GXPortReactor reactor, float x, float centre,
+                         float z, unsigned count, float halo_size) {
   const auto [phase, drive, boost] = Thrust(reactor);
-  if (!exterior.loaded() || drive <= 0.005f || alpha <= 0.0f) return;
+  if (drive <= 0.005f || alpha <= 0.0f) return;
   flush();
   StageScope scope(Stage::Draws);
   GpuVertex vertices[2 * 8 + 4] = {};
@@ -444,17 +596,16 @@ extern "C" void GXPortDrawBlueFalconExhaust(const Mtx body, f32 alpha, GXBool ri
   constexpr uint32_t box[] = {0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1,
                               2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3};
   const float length = 0.10f + drive * (1.27f + 0.88f * boost);
-  const float x = right ? kJetX : -kJetX;
-  for (unsigned jet = 0; jet < 2; ++jet) {
-    const float y = kJetY + (jet ? kJetDy : -kJetDy);
+  for (unsigned jet = 0; jet < count; ++jet) {
+    const float y = centre + (count == 1 ? 0.0f : jet ? kJetDy : -kJetDy);
     for (unsigned i = 0; i < 8; ++i) {
       auto& v = vertices[jet * 8 + i];
       v.pos[0] = x + (i & 1 ? 0.27f : -0.27f);
       v.pos[1] = y + (i & 2 ? 0.27f : -0.27f);
-      v.pos[2] = kJetZ + (i & 4 ? length + 0.1f : -0.08f);
+      v.pos[2] = z + (i & 4 ? length + 0.1f : -0.08f);
       v.tex[0][0] = x;
       v.tex[0][1] = y;
-      v.tex[1][0] = kJetZ;
+      v.tex[1][0] = z;
       v.tex[1][1] = phase + 1.57f * jet + (right ? 3.14f : 0.0f);
       v.tex[2][0] = drive;
       v.tex[2][1] = boost;
@@ -464,11 +615,11 @@ extern "C" void GXPortDrawBlueFalconExhaust(const Mtx body, f32 alpha, GXBool ri
   }
   // Move the widened flare down the jet on boost so the rear fairing doesn't
   // cut a hole between the two discs. Keep depth testing against the course.
-  const float haloZ = kJetZ + 0.16f + 0.27f * std::max(0.0f, 2.0f * boost - 1.0f);
+  const float haloZ = z + 0.16f + 0.27f * std::max(0.0f, 2.0f * boost - 1.0f);
   for (unsigned i = 0; i < 4; ++i) {
-    auto& v = vertices[16 + i];
+    auto& v = vertices[count * 8 + i];
     v.pos[0] = x;
-    v.pos[1] = kJetY;
+    v.pos[1] = centre;
     v.pos[2] = haloZ;
     v.tex[0][0] = i & 1 ? 1.0f : -1.0f;
     v.tex[0][1] = i & 2 ? 1.0f : -1.0f;
@@ -476,9 +627,10 @@ extern "C" void GXPortDrawBlueFalconExhaust(const Mtx body, f32 alpha, GXBool ri
     v.tex[2][0] = drive;
     v.tex[2][1] = boost;
     v.tex[3][1] = 1.0f;
+    v.tex[4][0] = halo_size;
   }
-  constexpr uint32_t halo[] = {16, 18, 19, 16, 19, 17};
-  std::copy_n(halo, std::size(halo), indices + 2 * std::size(box));
+  constexpr uint32_t halo[] = {0, 2, 3, 0, 3, 1};
+  for (unsigned i = 0; i < std::size(halo); ++i) indices[count * std::size(box) + i] = count * 8 + halo[i];
   VertexUniforms vu = g.vu;
   PixelUniforms pu = cx_uniforms(alpha);
   std::memcpy(vu.posmtx, body, sizeof(Mtx));
@@ -491,9 +643,9 @@ extern "C" void GXPortDrawBlueFalconExhaust(const Mtx body, f32 alpha, GXBool ri
   dc.pu = &pu;
   dc.pu_version = ++g.pu_version;
   dc.vertices = vertices;
-  dc.vertex_count = std::size(vertices);
+  dc.vertex_count = count * 8 + 4;
   dc.indices = indices;
-  dc.index_count = std::size(indices);
+  dc.index_count = count * 36 + 6;
   dc.rs.efb_alpha = g.pixel_fmt == GX_PF_RGBA6_Z24;
   dc.rs.alpha_update = false;
   dc.rs.z_func = GX_LEQUAL;
@@ -508,10 +660,49 @@ extern "C" void GXPortDrawBlueFalconExhaust(const Mtx body, f32 alpha, GXBool ri
   ++g.pu_version;
 }
 
-static void draw_falcon(VertexUniforms& vu, PixelUniforms& pu, float alpha, bool inside) {
+extern "C" void GXPortDrawBlueFalconExhaust(const Mtx body, f32 alpha, GXBool right, GXPortReactor reactor) {
+  if (exterior.loaded()) draw_exhaust(body, alpha, right, reactor, right ? kJetX : -kJetX, kJetY, kJetZ, 2, 1);
+}
+
+static void draw_nozzles(const Model& model, const Mtx body, f32 alpha, const Vec* burner, GXPortReactor reactor) {
+  if (!burner) return;
+  for (uint32_t i = 0; i < model.nozzles; ++i) {
+    const auto& j = model.jets[i];
+    // Multiple bells can share one FMI effect. Bind by the original unmodified burner position.
+    if (std::abs(j.burner[0] - burner->x) > .001f || std::abs(j.burner[1] - burner->y) > .001f ||
+        std::abs(j.burner[2] - burner->z) > .001f)
+      continue;
+    Mtx local;
+    const float scale = std::clamp(j.radius / .17f, .75f, 1.55f);
+    // Same right/up/axis frame as the offline turbine mesh. Some clusters
+    // splay out by 50 degrees even when the burner origin is near the centre.
+    const auto& n = model.axes[i];
+    const float h = std::sqrt(n[0] * n[0] + n[2] * n[2]);
+    for (int r = 0; r < 3; ++r) {
+      const auto& row = body[r];
+      const float flat = row[0] * n[0] + row[2] * n[2];
+      local[r][0] = (row[0] * n[2] - row[2] * n[0]) * scale / h;
+      local[r][1] = (row[1] * h - flat * n[1] / h) * scale;
+      local[r][2] = (flat + row[1] * n[1]) * scale;
+      local[r][3] = body[r][3] + body[r][0] * j.x + body[r][1] * j.y + body[r][2] * j.z;
+    }
+    draw_exhaust(local, alpha, j.x > 0, reactor, 0, 0, 0, 1, model.halos[i]);
+  }
+}
+
+extern "C" void GXPortDrawMachineExhaust(int id, const Mtx body, f32 alpha, const Vec* burner, GXPortReactor reactor) {
+  if (GXPortMachineReady(id)) draw_nozzles(machines[id], body, alpha, burner, reactor);
+}
+
+extern "C" void GXPortDrawPartExhaust(int id, const Mtx body, f32 alpha, const Vec* burner, GXPortReactor reactor) {
+  if (GXPortMachinePartReady(id)) draw_nozzles(modules[id], body, alpha, burner, reactor);
+}
+
+static void draw_cx(const Model& model, VertexUniforms& vu, PixelUniforms& pu, float alpha, bool inside,
+                    unsigned variant = 0, unsigned scroll = 0, bool controls_only = false) {
   ++g.vu_version;
-  const auto& model = inside ? interior : exterior;
   for (const auto& b : model.batches) {
+    if (controls_only && !(b.flags & (kSteering | kStrafeLeft | kStrafeRight))) continue;
     DrawCall dc;
     dc.vu = &vu;
     dc.vu_version = g.vu_version;
@@ -538,12 +729,24 @@ static void draw_falcon(VertexUniforms& vu, PixelUniforms& pu, float alpha, bool
     for (int i = 0; i < 3; ++i) {
       if (!b.textures[i]) continue;
       flags |= 2u << i;
-      dc.tex[i] = b.textures[i];
+      dc.tex[i] = i == 0 && b.paint >= 0 ? model.images[b.paint + variant % 4] : b.textures[i];
       auto& s = dc.samp[i];
-      s.wrap_s = s.wrap_t = b.flags & kRepeat ? GX_REPEAT : GX_CLAMP;
+      if (model.assembly) {
+        s.wrap_s = (b.flags >> 6) & 3;
+        s.wrap_t = (b.flags >> 8) & 3;
+      } else {
+        s.wrap_s = s.wrap_t = b.flags & kRepeat ? GX_REPEAT : GX_CLAMP;
+      }
       s.min_filter = GX_LIN_MIP_LIN;
       s.max_lod = kLodNoClamp;
       s.max_aniso = 2;
+    }
+    if (b.flags & kMarquee) {
+      flags |= 4096u;
+      dc.samp[1].wrap_s = dc.samp[1].wrap_t = GX_MIRROR;
+      pu.regs[1][3] = scroll;
+    } else if (model.assembly) {
+      pu.regs[1][3] = variant;
     }
     pu.efb[2] = (float)flags;
     stats_mut().draws++;
@@ -554,15 +757,23 @@ static void draw_falcon(VertexUniforms& vu, PixelUniforms& pu, float alpha, bool
   ++g.pu_version;
 }
 
-extern "C" void GXPortDrawBlueFalcon(const Mtx steering, u8 variant, f32 alpha, GXColor mul, GXColor add,
-                                     GXPortReactor reactor) {
-  if (!exterior.loaded() || alpha <= 0.0f) return;
+static void draw_machine(const Model& model, const Mtx steering, const Mtx* parts, unsigned count, u8 variant,
+                         f32 alpha, GXColor mul, GXColor add, GXPortReactor reactor, u8 scroll = 0, const GXColor* paint = nullptr) {
+  if (!model.loaded() || alpha <= 0.0f) return;
   flush();
   StageScope scope(Stage::Draws);
   // Private uniforms prevent the optional material path from changing any of the game's GX state.
   VertexUniforms vu = g.vu;
   PixelUniforms pu = cx_uniforms(alpha);
-  steering_pose(vu, steering);
+  if (&model == &exterior) {
+    steering_pose(vu, steering);
+  } else {
+    for (unsigned i = 0; i < model.parts; ++i) {
+      const auto& p = model.rest[i];
+      const Mtx rest = {{1, 0, 0, p[0]}, {0, 1, 0, p[1]}, {0, 0, 1, p[2]}};
+      child_pose(vu, GX_PNMTX0, GX_PNMTX1 + i * 3, parts && i < count ? parts[i] : rest);
+    }
+  }
   vu.counts[2] = 1;
   const Thrust thrust(reactor);
   const float drive = thrust.drive, boost = thrust.boost;
@@ -581,7 +792,31 @@ extern "C" void GXPortDrawBlueFalcon(const Mtx steering, u8 variant, f32 alpha, 
   pu.regs[2][0] = mul.r;
   pu.regs[2][1] = mul.g;
   pu.regs[2][2] = mul.b;
-  draw_falcon(vu, pu, alpha, false);
+  // Keep the part paint separate from gameplay flashes, damage and fade.
+  pu.konst[3][3] = paint != nullptr;
+  if (paint) {
+    pu.konst[3][0] = paint->r;
+    pu.konst[3][1] = paint->g;
+    pu.konst[3][2] = paint->b;
+  }
+  for (int i = 0; i < 3; ++i) pu.konst[2][i] = int(255.f * vu.amb[0][i]);
+  draw_cx(model, vu, pu, alpha, false, variant, scroll);
+}
+
+extern "C" void GXPortDrawMachinePart(int id, GXColor paint, f32 alpha, GXColor mul, GXColor add,
+                                      GXPortReactor reactor) {
+  if (GXPortMachinePartReady(id)) draw_machine(modules[id], nullptr, nullptr, 0, 0, alpha, mul, add, reactor, 0, &paint);
+}
+
+extern "C" void GXPortDrawBlueFalcon(const Mtx steering, u8 variant, f32 alpha, GXColor mul, GXColor add,
+                                     GXPortReactor reactor) {
+  draw_machine(exterior, steering, nullptr, 0, variant, alpha, mul, add, reactor);
+}
+
+extern "C" void GXPortDrawMachine(int id, const Mtx* parts, unsigned count, u8 variant, f32 alpha, GXColor mul,
+                                  GXColor add, GXPortReactor reactor, u8 scroll) {
+  if (GXPortMachineReady(id))
+    draw_machine(machines[id], nullptr, parts, count, variant, alpha, mul, add, reactor, scroll);
 }
 
 // Turn the yoke about the raked shaft from the GLB's steering pivot to the driver's eye.
@@ -624,7 +859,8 @@ void fzgx::render::gx::draw_cockpit_model(const GXPortCockpit& d, VertexUniforms
   // dash plate still lights both gauges for the duration of its boost.
   pu.konst[0][0] = d.boost_unlocked || d.boosting;
   pu.konst[0][1] = d.twist_road;
-  pu.konst[0][2] = d.variant;
+  const bool custom = (unsigned)d.shell_id < std::size(cabins) && cabins[d.shell_id].loaded();
+  pu.konst[0][2] = d.shell_id == 6 ? d.variant : 0;
   pu.konst[0][3] = d.enclosed_course;
   pu.konst[1][0] = pu.konst[1][1] = 0;  // populated when resolving the view
   pu.konst[1][2] = 0;  // mirrored instrument panel
@@ -656,5 +892,13 @@ void fzgx::render::gx::draw_cockpit_model(const GXPortCockpit& d, VertexUniforms
   // Keep tenths of a percent for the continuous gauge and the wheel lamps.
   pu.regs[0][2] = int(std::round(10.0f * std::clamp(d.energy, 0.0f, 100.0f)));
   pu.regs[0][3] = d.pit ? 3 : d.boosting ? 2 : d.boost_ready ? 1 : 0;
-  draw_falcon(vu, pu, 1, true);
+  if (custom) {
+    const auto& cabin = cabins[d.shell_id];
+    const uint8_t module[] = {d.module_paint.r, d.module_paint.g, d.module_paint.b};
+    const auto* paint = (unsigned)d.shell_id >= std::size(machines) ? module : cabin.paint[(unsigned)d.variant % 4];
+    for (int i = 0; i < 3; ++i) pu.konst[3][i] = paint[i];
+    draw_cx(cabin, vu, pu, 1, true);
+  }
+  // Every machine uses the very same three moving buffers and transforms.
+  draw_cx(interior, vu, pu, 1, true, 0, 0, custom);
 }

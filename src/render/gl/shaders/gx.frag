@@ -255,6 +255,7 @@ void main() {
     outc = cx_material(flags);
   else {
     outc = tev(last_tex);
+    if (flags == 2048u) outc.rgb = cx_costume(outc.rgb);
     outc.rgb = cx_twist(outc.rgb, pu.stage[0].z);
     outc = cx_atmosphere(outc, pu.stage[0].z);
   }

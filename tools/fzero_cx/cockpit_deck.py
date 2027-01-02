@@ -1,6 +1,11 @@
 """Upper shell, canopy socket and steering column in the pilot's frame."""
 import math
 
+if __package__:
+    from . import cockpit_shell
+else:
+    import cockpit_shell
+
 
 def _mix(a, b, t):
     return tuple(x+t*(y-x) for x, y in zip(a, b))
@@ -43,25 +48,57 @@ def coaming(m, mat, lip):
     )
     tray = []
     previous = None
+    if m.cabin and m.cabin.key in ('gtaxi', 'fsting'):
+        # Sample the taxi checks and the Stingray's flame stripe along the
+        # original lip. Keep every joint at the original hardpoint.
+        pitch = 20 if m.cabin.key == 'gtaxi' else 6
+        dense = []
+        for (u,p),(v,q) in zip(lip,lip[1:]):
+            dense.append((u,p))
+            for run in range(min(420,(u-1)//pitch*pitch), max(-490,v), -pitch):
+                dense.append((run, (_mix(p[0], q[0], (run-u)/(v-u)), (0,0))))
+        lip = dense + lip[-1:]
     for run, edge in lip:
         x, drop, depth = _outer(run)
+        if m.cabin:
+            x, drop, depth = cockpit_shell.shoulder(m, run, x, drop, depth)
         end = ((x if m.mirror else -x)*.001, -drop*.001, -depth*.001)
         # The channel under the canopy climbs toward the pilot's elbows.
         # Keep the instrument tray below it. The upstand is visible from
         # inside the ship even with the near and far lips in silhouette.
         side = min(1, max(0, (run+175)/575))
         wall = .026*side*side*(3-2*side)
-        row = [edge]
-        for i, (t, rise, finish) in enumerate(profile):
+        bands = []
+        for t, rise, finish in profile:
+            if m.cabin and t > .904:
+                break
             a, b, c = _mix(edge[0], end, t)
             y = b+.001*rise + wall*min(1, max(0, (t-.635)/.17))
-            row.append(((a, y, c), (t, 0)))
+            if m.cabin and finish == mat.FAIRING:
+                # Split the paint band just once, from the seal to the bead.
+                if t == .904:
+                    start = bands[-1][0][0]
+                    for fraction, material in cockpit_shell.enamel(m, mat, run):
+                        pos = _mix(start, (a,y,c), fraction)
+                        bands.append(((pos, (0,0)), material))
+            else:
+                bands.append((((a, y, c), (t, 0)), finish))
+        if m.cabin:
+            base = bands[-1][0][0]
+            if run == 0:
+                foot = base
+            cockpit_shell.chine(m, mat, run, base, bands)
+        row = [edge]
+        for i, (vertex, finish) in enumerate(bands):
+            row.append(vertex)
             if previous:
                 m.band(finish, previous[i:i+2], row[-2:])
         tray.append((run, row[3][0], row[5][0]))
         previous = row
-    _demister(m, mat, tray, -338, -112, 9)
-    _demister(m, mat, tray, 101, 344, 7)
+    if m.cabin:
+        cockpit_shell.post(m, mat, foot)
+    _demister(m, mat, tray, -338, -112, m.cabin.vanes if m.cabin else 9)
+    _demister(m, mat, tray, 101, 344, max(4, m.cabin.vanes-2) if m.cabin else 7)
     _latch(m, mat, tray)
 
 

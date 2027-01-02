@@ -132,7 +132,7 @@ void main() {
   vec3 vpos = xform3(prow, vec4(in_pos, 1.0));
   // Expand after the body transform so the halo stays round as the machine banks.
   vec3 center = vpos;
-  if (vu.counts.z == 2u && in_t23.w > 0.5) vpos.xy += in_t01.xy;
+  if (vu.counts.z == 2u && in_t23.w > 0.5) vpos.xy += in_t01.xy * in_t45.x;
   vec3 n = nrm_xform(prow, in_nrm);
   n = dot(n, n) > 0.0 ? normalize(n) : n;
   v_charge = vec4(vpos, 0.0);  // Ordinary GX draws share the varying with CX course materials.

@@ -1810,6 +1810,7 @@ int main(int argc, char** argv) {
   // Live play draws without the mirror until the worker finishes.
   if (opt.virtual_time && ps.run.twist_road && !fzgx::render::wait_pipelines_ready(60000))
     std::fprintf(stderr, "F-ZERO CX: course pipelines still compiling after one minute of setup.\n");
+  if (ps.run.enhanced_machines) fzgx::render::load_machines(fzgx::cx_asset_dir() / "machines");
   if (ps.run.blue_falcon_2026 && !fzgx::render::load_blue_falcon(fzgx::cx_asset_dir() / "blue-falcon.cx"))
     std::fprintf(stderr, "F-ZERO CX: could not load blue-falcon.cx, using the original Blue Falcon.\n");
   fzgx::app::diag::set_graphics_api(api.how());  // the log's header, problem and crash reports

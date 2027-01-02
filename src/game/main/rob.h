@@ -21,6 +21,10 @@
  * 41..44 (the second "GOMA" / "SAN" / "GEN" figures and the interviewer). */
 #define ROB_PILOT_NUM 45
 #define ROB_PILOT_FALCON 6
+/* Race portraits use a separate texture layout after the five body sets. */
+#define ROB_PILOT_PORTRAIT SEL_CAR_GMA_NUM
+BOOL rob_bind_costume(GXPortPilot* costume, s32 model, s32 set, const struct Tpl* tpl);
+
 #define ROB_PILOT_GUSTER 16   /* swaps his helmet / hair models during the interview motion "INT_14" */
 #define ROB_PILOT_ARROW 19    /* no owl prop with the "_1000" model set on the 4-player set-up screen (rob 0x95950) */
 #define ROB_PILOT_SHIO 21     /* SEL_MACHINE_VARIANT_A (extra model 41): a pilot of several figures */
