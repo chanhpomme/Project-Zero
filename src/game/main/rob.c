@@ -3267,6 +3267,56 @@ static const char* const s_pilot_finishes[ROB_PILOT_NUM][5] = {
     {"TTLTPTTCGLVMG-SS-SHRCMPSHMT", "", "", "", ""},  // 44 interviewer
 };
 
+/* Raised bands on the full and _3000 outfits. Keep them on individual panels,
+ * away from faces and animated decals. Falcon uses his own cuff/greave profiles. */
+static const GXPortPilotTrim s_pilot_trims[ROB_PILOT_NUM][GX_PORT_PILOT_TRIMS] = {
+    {{21, GX_TRIM_ICE, .22f, .022f}, {2, GX_TRIM_CARBON, .73f, .024f}},  // 0 gazelle
+    {{6, GX_TRIM_SILVER, .14f, .031f}, {11, GX_TRIM_WELT, .78f, .017f}},  // 1 jody
+    {{14, GX_TRIM_BRASS, .17f, .042f}, {10, GX_TRIM_CARBON, .77f, .030f}},  // 2 stewart
+    {{14, GX_TRIM_BRASS, .84f, .014f}, {13, GX_TRIM_BRASS, .84f, .014f}},  // 3 baba
+    {{6, GX_TRIM_BRASS, .14f, .032f}, {2, GX_TRIM_WELT, .82f, .044f}},  // 4 goroh
+    {{1, GX_TRIM_CARBON, .17f, .036f}, {9, GX_TRIM_SILVER, .77f, .029f}},  // 5 pico
+    {{0}},  // 6 falcon
+    {{4, GX_TRIM_RUBY, .80f, .038f}, {13, GX_TRIM_CARBON, .15f, .036f}},  // 7 octman
+    {{5, GX_TRIM_WELT, .16f, .021f}, {6, GX_TRIM_SILVER, .78f, .028f}},  // 8 ead
+    {{3, GX_TRIM_WELT, .78f, .033f}, {10, GX_TRIM_WELT, .80f, .034f}},  // 9 james
+    {{12, GX_TRIM_BRASS, .76f, .036f}, {3, GX_TRIM_CARBON, .15f, .033f}},  // 10 billy
+    {{6, GX_TRIM_BRASS, .43f, .033f}, {4, GX_TRIM_BRASS, .78f, .024f}},  // 11 kate
+    {{20, GX_TRIM_CARBON, .75f, .028f}, {21, GX_TRIM_ICE, .78f, .017f}},  // 12 zoda
+    {{13, GX_TRIM_WELT, .78f, .018f}, {5, GX_TRIM_SILVER, .76f, .036f}},  // 13 jack
+    {{23, GX_TRIM_SILVER, .15f, .038f}, {6, GX_TRIM_CARBON, .78f, .029f}},  // 14 rex
+    {{18, GX_TRIM_SILVER, .15f, .034f}, {18, GX_TRIM_CARBON, .77f, .027f}},  // 15 gordon
+    {{11, GX_TRIM_BRASS, .15f, .032f}, {6, GX_TRIM_ICE, .77f, .022f}},  // 16 guster
+    {{13, GX_TRIM_CARBON, .18f, .024f}, {12, GX_TRIM_WELT, .16f, .027f}},  // 17 beastman
+    {{13, GX_TRIM_BRASS, .18f, .041f}, {5, GX_TRIM_WELT, .76f, .026f}},  // 18 leon
+    {{16, GX_TRIM_BRASS, .18f, .036f}, {4, GX_TRIM_BRASS, .75f, .025f}},  // 19 arrow
+    {{5, GX_TRIM_RUBY, .14f, .020f}, {1, GX_TRIM_SILVER, .78f, .023f}},  // 20 mrs
+    {{14, GX_TRIM_SILVER, .18f, .038f}, {12, GX_TRIM_WELT, .75f, .019f}},  // 21 shio
+    {{21, GX_TRIM_BRASS, .15f, .032f}, {4, GX_TRIM_CARBON, .80f, .027f}},  // 22 neelsen
+    {{11, GX_TRIM_WELT, .74f, .018f}, {10, GX_TRIM_WELT, .75f, .017f}},  // 23 michael
+    {{19, GX_TRIM_BRASS, .14f, .040f}, {17, GX_TRIM_BRASS, .81f, .014f}},  // 24 blood
+    {{12, GX_TRIM_BRASS, .77f, .032f}, {21, GX_TRIM_WELT, .18f, .017f}},  // 25 tanaka
+    {{19, GX_TRIM_CARBON, .19f, .031f}, {20, GX_TRIM_RUBY, .17f, .034f}},  // 26 draq
+    {{16, GX_TRIM_WELT, .78f, .023f}, {17, GX_TRIM_CARBON, .16f, .032f}},  // 27 roger
+    {{13, GX_TRIM_SILVER, .17f, .032f}, {5, GX_TRIM_CARBON, .77f, .025f}},  // 28 clash
+    {{12, GX_TRIM_CARBON, .78f, .019f}, {8, GX_TRIM_RUBY, .79f, .025f}},  // 29 shadow
+    {{0, GX_TRIM_BRASS, .16f, .028f}, {3, GX_TRIM_CARBON, .72f, .022f}},  // 30 boss
+    {{3, GX_TRIM_WELT, .83f, .014f}, {2, GX_TRIM_BRASS, .12f, .016f}},  // 31 don
+    {{16, GX_TRIM_ICE, .14f, .031f}, {18, GX_TRIM_CARBON, .19f, .031f}},  // 32 digiboy
+    {{4, GX_TRIM_WELT, .15f, .035f}, {7, GX_TRIM_BRASS, .78f, .039f}},  // 33 dai
+    {{16, GX_TRIM_RUBY, .75f, .017f}, {17, GX_TRIM_SILVER, .76f, .026f}},  // 34 spade
+    {{18, GX_TRIM_WELT, .80f, .026f}, {4, GX_TRIM_BRASS, .79f, .028f}},  // 35 daigoroh
+    {{19, GX_TRIM_BRASS, .16f, .035f}, {18, GX_TRIM_WELT, .75f, .022f}},  // 36 prisia
+    {{15, GX_TRIM_BRASS, .79f, .023f}, {2, GX_TRIM_WELT, .79f, .031f}},  // 37 lily
+    {{12, GX_TRIM_CARBON, .15f, .028f}, {1, GX_TRIM_BRASS, .78f, .038f}},  // 38 pj
+    {{24, GX_TRIM_ICE, .19f, .042f}, {23, GX_TRIM_CARBON, .78f, .033f}},  // 39 qqq
+    {{22, GX_TRIM_SILVER, .15f, .036f}, {21, GX_TRIM_CARBON, .79f, .024f}},  // 40 sherlock
+    {{14, GX_TRIM_BRASS, .14f, .038f}, {12, GX_TRIM_WELT, .78f, .021f}},  // 41 goma
+    {{7, GX_TRIM_WELT, .15f, .035f}, {6, GX_TRIM_BRASS, .78f, .039f}},  // 42 san
+    {{8, GX_TRIM_BRASS, .15f, .035f}, {7, GX_TRIM_WELT, .78f, .039f}},  // 43 gen
+    {{19, GX_TRIM_WELT, .87f, .016f}, {6, GX_TRIM_BRASS, .78f, .021f}},  // 44 interviewer
+};
+
 BOOL rob_bind_costume(GXPortPilot* costume, s32 model, s32 set, const Tpl* tpl) {
     if (!GXPortPilotsEnabled() || tpl == NULL || (u32)model >= ROB_PILOT_NUM || (u32)set > ROB_PILOT_PORTRAIT ||
         tpl->count == 0 || tpl->count > GX_PORT_PILOT_IMAGES) {
@@ -3287,6 +3337,9 @@ BOOL rob_bind_costume(GXPortPilot* costume, s32 model, s32 set, const Tpl* tpl) 
     costume->count = tpl->count;
     costume->finishes = finishes;
     costume->portrait = set == ROB_PILOT_PORTRAIT;
+    costume->lowest_detail = set == SEL_CAR_GMA_NUM - 1;
+    costume->black_leather = model == ROB_PILOT_BABA && set < SEL_CAR_GMA_NUM - 1;
+    costume->trims = set <= 1 ? s_pilot_trims[model] : NULL;
     for (u32 i = 0; i < tpl->count; ++i) {
         costume->images[i] = avload_tpl_get_tex_data(tpl->file, i);
     }

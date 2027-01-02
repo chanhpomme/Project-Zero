@@ -690,11 +690,29 @@ ivec4 cx_blast() {
   return ivec4(round(clamp(c,0.0,1.0) * 255.0));
 }
 
-// Captain Falcon. Slot numbers follow the high-detail costume TPL. The
-// active costume supplies the colours, sculpted shadows and insignia.
+// Shared by the posed pilot models and their smaller race portraits.
 float pilot_line(float d, float halfWidth) {
   float aa = max(0.0001, 0.55 * fwidth(d));
   return 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, abs(d));
+}
+
+// Recover local contrast in painted details (eyes, emblems and folds).
+// Use the costume's sampler, including its wrap mode. Limit the correction
+// at hard borders and fade out before a texel becomes smaller than a pixel.
+float pilot_detail(vec2 uv, vec3 dye) {
+  vec2 stepUV = 1.0 / vec2(textureSize(tex[1], 0));
+  float weight = 1.0 - smoothstep(0.55, 1.65, length(fwidth(uv) / stepUV));
+  vec2 x = vec2(stepUV.x, 0.0), y = vec2(0.0, stepUV.y);
+  vec3 avg = (texture(tex[1], uv + x).rgb + texture(tex[1], uv - x).rgb +
+              texture(tex[1], uv + y).rgb + texture(tex[1], uv - y).rgb) * 0.25;
+  return weight * clamp(dot(dye - avg, vec3(0.27, 0.61, 0.12)), -0.10, 0.10);
+}
+
+vec3 pilot_key() {
+  vec3 fill = normalize(vec3(-0.54, 0.82, 0.64));
+  vec3 local = v_tc[6] * inversesqrt(max(dot(v_tc[6], v_tc[6]), 1e-12));
+  float strength = clamp(dot(v_tc[7], vec3(0.27, 0.61, 0.12)), 0.0, 1.0);
+  return normalize(fill + local * (0.62 * strength));
 }
 
 // The ordinary GX program already composited the decals, costume colour,
@@ -702,7 +720,9 @@ float pilot_line(float d, float halfWidth) {
 // Finish indices follow SHCTVLAMPGEDRBK in cx_pilot.cpp.
 ivec3 cx_costume(ivec3 rgb) {
   int finish = int(pu.efb.w) & 15;
-  bool portrait = pu.efb.w >= 16.0;
+  bool portrait = (int(pu.efb.w) & 16) != 0;
+  bool small = pu.efb.w >= 32.0;
+  vec3 profile = small ? vec3(0.0) : v_tc[5];
   vec3 c = vec3(rgb) / 255.0;
   vec3 p = v_charge.xyz;
   vec3 v = -p * inversesqrt(max(1e-12, dot(p, p)));
@@ -714,6 +734,11 @@ ivec3 cx_costume(ivec3 rgb) {
   const vec3 luma = vec3(0.27, 0.61, 0.12);
   float relief = dot(dye, luma);
   float value = dot(c, luma);
+  if (!small) {
+    float detail = pilot_detail(uv, dye);
+    c *= 1.0 + detail * 1.9;
+    relief += detail * 0.45;
+  }
   float bright = max(c.r, max(c.g, c.b));
   vec3 tint = c / max(0.09, bright);
 
@@ -758,22 +783,26 @@ ivec3 cx_costume(ivec3 rgb) {
   }
 
   if (finish == 0) { // skin
-    c *= vec3(1.055, 1.013, 0.995);
+    c *= vec3(1.05, 1.00, 0.97);
     spec = vec3(1.0, 0.72, 0.56);
-    gloss = 0.072;
-    bump = 0.38;
-    rimGain = 0.34;
+    gloss = 0.10;
+    power = 26.0;
+    bump = 0.25;
+    rimGain = 0.29;
   } else if (finish == 1) { // hair and fur
     spec = mix(tint, vec3(1.0, 0.92, 0.82), 0.37);
     bump = 1.15;
     gloss = 0.17;
-    c *= 1.05 + 0.038 * thread.y;
+    float strand = texel.x * 0.26 + 0.15 * sin(texel.y * 0.45);
+    float fibre = cos(6.283185 * strand) * (1.0 - smoothstep(0.18, 0.48, fwidth(strand)));
+    c *= 1.01 + 0.12 * fibre;
+    relief += 0.07 * fibre;
   } else if (finish == 2 || finish == 3 || finish == 4) {
     // Woven cloth, fitted racing suits and satin capes.
     bool suit = finish == 3;
     bool satin = finish == 4;
     spec = mix(tint, vec3(0.85, 0.93, 1.0), satin ? 0.38 : 0.57);
-    c *= 1.07 + (satin ? 0.018 : 0.062) * weave;
+    c *= 1.035 + (satin ? 0.018 : 0.085) * weave;
     relief += (satin ? 0.012 : 0.068) * weave;
     bump = suit ? 0.80 : 0.51;
     gloss = suit ? 0.25 : (satin ? 0.33 : 0.078);
@@ -824,6 +853,30 @@ ivec3 cx_costume(ivec3 rgb) {
     coat = 0.23;
   }
 
+  // The bevel is geometry. Shade its rolled edge and inset separately.
+  // Finish IDs are GX_TRIM_* in gx.h. Welts take the current outfit dye.
+  int trim = int(profile.x + 0.5);
+  if (trim != 0) {
+    float d = abs(profile.y);
+    float crown = 1.0 - smoothstep(0.48, 0.95, d);
+    bool welt = trim == 4;
+    vec3 metal = trim == 2 ? vec3(0.91, 0.59, 0.19) : vec3(0.64, 0.72, 0.82);
+    if (trim >= 3) metal *= 0.23;
+    float threadMask = pilot_line(d - 0.46, 0.13);
+    vec3 top = welt ? c * 1.16 + 0.07 * threadMask : metal;
+    c = mix(c * 0.24, top, crown);
+    relief = 0.35 * crown + 0.075 * threadMask;
+    bump = 1.25;
+    spec = welt ? spec : mix(metal, vec3(1.0), 0.62);
+    gloss = welt ? 0.13 : 0.56;
+    power = welt ? 12.0 : 35.0;
+    coat = welt ? 0.0 : 0.62;
+    if (trim >= 5) {
+      vec3 lamp = trim == 5 ? vec3(0.10, 0.89, 1.0) : vec3(1.0, 0.10, 0.045);
+      glow = lamp * pilot_line(profile.y, 0.36);
+    }
+  }
+
   // Convert the signed gradient of the local dye and fibre relief into
   // a tangent perturbation on the posed surface. This also handles mirrored UVs.
   vec3 dx = dFdx(p), dy = dFdy(p);
@@ -833,7 +886,7 @@ ivec3 cx_costume(ivec3 rgb) {
   grad *= sign(dot(dx, sx)) * min(3.0, 2.45 / footprint) * bump / max(length(dx) + length(dy), 1e-8);
   n = normalize(n - grad / max(1.0, 2.8 * length(grad)) + 1e-6 * v);
   vec3 r = reflect(-v, n);
-  vec3 key = normalize(vec3(-0.54, 0.82, 0.64));
+  vec3 key = pilot_key();
   float facing = max(dot(n, v), 0.0);
   float edge = pow(max(1.0 - facing, 0.0), 2.4);
   float kick = max(dot(n, normalize(vec3(0.93, 0.45, -0.37))), 0.0);
@@ -846,17 +899,24 @@ ivec3 cx_costume(ivec3 rgb) {
   }
   float strip = pilot_line(r.y - 0.30 + 0.19 * r.x, 0.065) * abs(r.x);
   float box = pilot_line(r.x + 0.29 * r.z + 0.31, 0.13) * max(r.y, 0.0);
-  vec3 light = mix(vec3(0.78, 0.73, 0.79), vec3(1.0, 1.06, 1.14), 0.5 + 0.5 * n.y);
-  light += vec3(0.28, 0.23, 0.17) * max(dot(n, key), 0.0);
+  vec3 light = mix(vec3(0.60, 0.55, 0.64), vec3(0.98, 1.05, 1.15), 0.5 + 0.5 * n.y);
+  float diffuse = dot(n, key);
+  light += vec3(0.43, 0.37, 0.29) * max(diffuse, 0.0);
+  if (finish == 0) {
+    // Warmth around the terminator, without tinting the whites of the eyes.
+    light += vec3(0.19, 0.10, 0.056) * (1.0 - smoothstep(0.0, 0.74, abs(diffuse)));
+  }
   vec3 color = c * light;
   color += spec * (gloss * highlight + coat * (0.50 * strip + 0.68 * box + 0.19 * smoothstep(0.0, 0.54, r.y)));
   color += rimGain * vec3(0.38, 0.69, 1.0) * (kick * kick * kick + edge * (0.29 + n.x * 0.25));
   color += rimGain * vec3(1.0, 0.64, 0.31) * edge * max(-n.x, 0.0) * 0.59;
+  color *= 1.0 - 0.31 * profile.z;
+  if (finish >= 2 && finish <= 4) color += 0.21 * edge * spec;
   color += glow;
   vec3 over = max(vec3(0.0), color - 0.84);
   color += over / (1.0 + 6.25 * over) - over;
   // Respect black silhouettes, scene fades and the smaller portrait target.
-  color = mix(vec3(rgb) / 255.0, color, smoothstep(0.0, 0.11, value) * (portrait ? 0.66 : 1.0));
+  color = mix(vec3(rgb) / 255.0, color, smoothstep(0.0, 0.11, value) * (portrait || small ? 0.66 : 1.0));
   return ivec3(round(clamp(color, 0.0, 1.0) * 255.0));
 }
 
@@ -864,6 +924,7 @@ ivec4 cx_pilot() {
   int slot = pu.regs[0].x;
   vec2 uv = v_tc[0].xy;
   vec3 c = texture(tex[1], uv).rgb;
+  c *= 1.0 + 1.85 * pilot_detail(uv, c);
   vec3 v = normalize(v_tc[4]);
   vec3 n = v_tc[1] * inversesqrt(max(1e-12, dot(v_tc[1], v_tc[1])));
   if (dot(n, v) < 0.0) n = -n;
@@ -1021,7 +1082,7 @@ ivec4 cx_pilot() {
   float facing = max(dot(n, v), 0.0);
   float rim = pow(max(1.0 - facing, 0.0), 2.6);
   vec3 r = reflect(-v, n);
-  vec3 key = normalize(vec3(-0.54, 0.82, 0.64));
+  vec3 key = pilot_key();
   float light = max(dot(n, key), 0.0);
   float kick = max(dot(n, normalize(vec3(0.93, 0.45, -0.37))), 0.0);
   vec3 fill = mix(vec3(0.36, 0.29, 0.34), vec3(0.62, 0.69, 0.89), 0.5 + 0.5 * n.y);
@@ -1038,6 +1099,7 @@ ivec4 cx_pilot() {
     float glint = pilot_line(r.x + 0.29 * r.y + 0.54, 0.049);
     col += vec3(0.48, 0.78, 1.0) * (0.34 * strips + 0.35 * rim + 0.29 * lobe + 0.45 * glint);
   }
+  col *= 1.0 - 0.31 * v_tc[5].z;
   if (slot == 11) col = c * vec3(0.89, 1.0, 1.13);
   vec3 over = max(vec3(0.0), col - 0.84);
   col += over / (1.0 + 6.25 * over) - over;

@@ -25,6 +25,17 @@ int costume_slot(const DrawCall& dc) {
   return -1;
 }
 
+// Baba's boots have a zero diffuse coefficient and no texture. Do not
+// recolour the translucent lenses, face layers or other pilots' silhouettes.
+bool boot_leather(const DrawCall& dc) {
+  const auto& m = dc.vu->mat[0];
+  return g.pilot->black_leather && dc.rs.topology == Topology::Triangles && dc.rs.z_update &&
+         dc.pu->misc[0] == 1 && (dc.pu->stage[0][2] & 255) == 0xff && dc.pu->efb[2] == 0 &&
+         !dc.vu->counts[1] && !dc.vu->counts[2] && !dc.vu->counts[3] &&
+         (dc.vu->chan_ctrl[0] & (kChanLighting | kChanMatVtx)) == kChanLighting &&
+         m[0] == 0 && m[1] == 0 && m[2] == 0 && m[3] == 1;
+}
+
 float dot(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 void unit(float* n) {
   float s = 1.f / std::sqrt(std::max(dot(n, n), 1.e-20f));
@@ -81,17 +92,28 @@ struct PilotMesh {
   std::vector<GpuVertex> verts;
   std::vector<uint32_t> indices, order, point;
   std::vector<Edge> edges;
+  std::vector<float> creases;
 
-  void subdivide(const DrawCall& dc, bool falcon) {
+  void bind(DrawCall& dc) const {
+    dc.vertices = verts.data();
+    dc.indices = indices.data();
+    dc.vertex_count = uint32_t(verts.size());
+    dc.index_count = uint32_t(indices.size());
+  }
+
+  void subdivide(const DrawCall& dc, bool falcon, bool already_posed = false) {
     const uint32_t nv = dc.vertex_count, ni = dc.index_count;
     verts.resize(nv + ni);
     order.resize(nv);
     point.resize(nv);
     edges.resize(ni);
+    creases.assign(nv, 0.f);
     indices.clear();
     indices.reserve(ni * 4);
     for (uint32_t i = 0; i < nv; ++i) {
-      verts[i] = pose(dc.vertices[i], *dc.vu);
+      verts[i] = already_posed ? dc.vertices[i] : pose(dc.vertices[i], *dc.vu);
+      if (already_posed) continue;
+      verts[i].tex[7][0] = verts[i].tex[7][1] = 0.f;
       if (falcon) {
         // Reserved for the embossed cuff profile and the CX vertex shader.
         std::memset(verts[i].tex + 2, 0, 2 * sizeof(verts[i].tex[0]));
@@ -138,15 +160,29 @@ struct PilotMesh {
       for (int k = 0; k < 3; ++k) d[k] = b.pos[k] - a.pos[k];
       // Halfway between the two tangent-plane projections, damped for
       // the long, skinny faces in the hand and mouth animations.
-      float lift = std::clamp(.17f * (dot(d, b.nrm) - dot(d, a.nrm)), 0.f, .085f * std::sqrt(dot(d, d)));
+      float length = std::sqrt(dot(d, d));
+      float bend = dot(d, b.nrm) - dot(d, a.nrm);
+      float lift = std::clamp(.19f * bend, 0.f, .085f * length);
       for (int k = 0; k < 3; ++k) q.pos[k] = p.pos[k] += p.nrm[k] * lift;
+      // Occlusion at inward folds follows the pose. Share the strongest
+      // crease at a point so the shadow crosses UV seams without a step.
+      if (!already_posed && bend < 0.f && length > 1e-8f) {
+        float shade = std::min(-bend / length, 1.f);
+        creases[e.a] = std::max(creases[e.a], shade);
+        creases[e.b] = std::max(creases[e.b], shade);
+      }
+    }
+    if (already_posed) return;  // the second pass interpolated the original crease depths
+    for (uint32_t i = 0; i < nv; ++i) verts[i].tex[falcon ? 2 : 6][1] = creases[point[i]];
+    for (const Edge& e : edges) {
+      verts[nv + e.corner].tex[falcon ? 2 : 6][1] = .5f * (creases[e.a] + creases[e.b]);
     }
   }
 
   // Clip a narrow strip from the posed surface at constant texture V.
   // Three connected strips form a solid bevel, lip and return, even on
   // tapered forearms. No assumption about the pilot's orientation or scale.
-  void rim(float center, float half_width, float height, size_t count) {
+  void rim(float center, float half_width, float height, size_t count, unsigned finish = 0) {
     const float cuts[] = {center - half_width, center - .58f * half_width, center + .58f * half_width,
                           center + half_width};
     const float rise[] = {-.12f, 1.f, 1.f, -.12f};
@@ -177,7 +213,12 @@ struct PilotMesh {
           float t = (v.tex[0][1] - cuts[s]) / (cuts[s + 1] - cuts[s]);
           float h = height * (rise[s] + (rise[s + 1] - rise[s]) * t);
           for (int r = 0; r < 3; ++r) v.pos[r] += v.nrm[r] * h;
-          v.tex[2][0] = float(s + 1);
+          if (finish) {
+            v.tex[7][0] = float(finish);
+            v.tex[7][1] = (v.tex[0][1] - center) / half_width;
+          } else {
+            v.tex[2][0] = float(s + 1);
+          }
           verts.push_back(v);
         }
         for (unsigned k = 2; k < unsigned(n); ++k) indices.insert(indices.end(), {first, first + k - 1, first + k});
@@ -189,33 +230,56 @@ struct PilotMesh {
 
 bool draw_pilot(Backend& be, DrawCall& dc) {
   int slot = costume_slot(dc);
-  if (slot < 0) return false;
+  const bool boots = slot < 0 && boot_leather(dc);
+  if (slot < 0 && !boots) return false;
   // Index order matches cx_costume in cx_material.glsl. Unknown layers
   // (mouth interiors, scrolls and props) retain their authored GX program.
   constexpr std::string_view finishes = "SHCTVLAMPGEDRBK";
-  const char code = g.pilot->finishes[slot];
+  const char code = boots ? 'L' : g.pilot->finishes[slot];
   const bool falcon = code == 'F';
   const size_t finish = finishes.find(code);
   if (!falcon && finish == finishes.npos) return false;
-  static PilotMesh mesh;
-  mesh.subdivide(dc, falcon);
+  static PilotMesh mesh, closeup;
+  // The _100 rig can be drawn for every driver in a race. Leave skinning
+  // on the GPU and use only the costume shader for that set.
+  const bool posed = !g.pilot->lowest_detail || falcon;
+  // Spend the second level on close-up faces, hair, scales and Falcon's
+  // helmet. Preserve the first pass's posed coordinates and crease depths.
+  const bool refine = g.pilot->trims && (code == 'S' || code == 'H' || code == 'A' ||
+                                        (falcon && (slot == 20 || slot == 21 || slot == 24 || slot == 27)));
+  if (posed) {
+    mesh.subdivide(dc, falcon);
+    if (refine) {
+      mesh.bind(dc);
+      closeup.subdivide(dc, falcon, true);
+    }
+  }
+  PilotMesh& surface = refine ? closeup : mesh;
   if (falcon && (slot == 1 || slot == 25)) {
-    size_t count = mesh.indices.size();
+    size_t count = surface.indices.size();
     float scale = std::sqrt(dot(g.vu.posmtx[0], g.vu.posmtx[0]));
     if (slot == 1) {
-      mesh.rim(.18f, .035f, .0028f * scale, count);
-      mesh.rim(.68f, .024f, .0022f * scale, count);
+      surface.rim(.18f, .035f, .0028f * scale, count);
+      surface.rim(.68f, .024f, .0022f * scale, count);
     } else {
-      mesh.rim(.57f, .022f, .0026f * scale, count);
-      mesh.rim(.90f, .026f, .0030f * scale, count);
+      surface.rim(.57f, .022f, .0026f * scale, count);
+      surface.rim(.90f, .026f, .0030f * scale, count);
+    }
+  } else if (posed && !falcon && g.pilot->trims) {
+    const size_t count = surface.indices.size();
+    for (unsigned i = 0; i < GX_PORT_PILOT_TRIMS; ++i) {
+      const auto& t = g.pilot->trims[i];
+      if (t.slot != slot || !t.finish || t.half_width <= 0.f) continue;
+      float scale = std::sqrt(dot(dc.vu->posmtx[0], dc.vu->posmtx[0]));
+      float height = t.finish == GX_TRIM_WELT ? .0018f : .0032f;
+      surface.rim(t.center, t.half_width, height * scale, count, t.finish);
     }
   }
   VertexUniforms vu = *dc.vu;
-  // Mode 4 carries view normals in spare texgen 4 while retaining the
-  // game's vertex colours, lighting, texture matrices and TEV stages.
-  vu.counts[2] = falcon ? 1 : 4;
+  // Mode 5 keeps the GX lighting, texture matrices and TEV stages.
+  vu.counts[2] = falcon ? 1 : 5;
   vu.counts[3] = 0;
-  for (int r = 0; r < 3; ++r) {
+  for (int r = 0; posed && r < 3; ++r) {
     for (int c = 0; c < 4; ++c) vu.posmtx[r][c] = r == c;
     for (int c = 0; c < 3; ++c) {
       int i = r * 3 + c;
@@ -223,22 +287,28 @@ bool draw_pilot(Backend& be, DrawCall& dc) {
     }
   }
   PixelUniforms pu = *dc.pu;
-  if (falcon) {
+  if (boots) {
+    vu.counts[2] = 0;
+    vu.mat[0][0] = .15f;
+    vu.mat[0][1] = .13f;
+    vu.mat[0][2] = .19f;
+  } else if (falcon) {
+    // The custom vertex path bypasses GX channel evaluation. Ignore light
+    // registers left behind by a previous character when LIGHT0 is off.
+    constexpr uint32_t key = kChanLighting | (1u << kChanLightShift);
+    if ((vu.chan_ctrl[0] & key) != key) std::memset(vu.lights[0], 0, sizeof(vu.lights[0]));
     pu = cx_uniforms(vu.mat[0][3]);
     pu.regs[0][0] = slot;
     pu.efb[2] = 1025.f;
   } else {
     pu.efb[2] = 2048.f;
-    pu.efb[3] = float(finish + (g.pilot->portrait ? 16 : 0));
+    pu.efb[3] = float(finish + (g.pilot->portrait ? 16 : 0) + (posed ? 0 : 32));
   }
   dc.vu = &vu;
   dc.pu = &pu;
   dc.vu_version = ++g.vu_version;
   dc.pu_version = ++g.pu_version;
-  dc.vertices = mesh.verts.data();
-  dc.indices = mesh.indices.data();
-  dc.vertex_count = uint32_t(mesh.verts.size());
-  dc.index_count = uint32_t(mesh.indices.size());
+  if (posed) surface.bind(dc);
   submit_draw(&be, dc);
   ++g.vu_version;
   ++g.pu_version;

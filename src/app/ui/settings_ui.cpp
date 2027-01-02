@@ -1497,7 +1497,7 @@ void SettingsUi::page_fzero_cx() {
   ImGui::SeparatorText("Pilots");
   changed |= ImGui::Checkbox("Enhanced pilots", &app_.enhanced_pilots);
   tag("fzero_cx.enhanced_pilots");
-  hint("Smooth the animated models and add detail to armor, fabric, hair and race portraits.");
+  hint("Smooth the animated models, add raised costume details and improve lighting on seated drivers and race portraits.");
   ImGui::Spacing();
   ImGui::SeparatorText("Courses");
   changed |= ImGui::Checkbox("Enhanced circuits", &app_.twist_road);

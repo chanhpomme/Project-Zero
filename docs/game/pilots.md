@@ -30,23 +30,33 @@ pilots: [menus](menus.md); the GX calls: [RENDERER](../RENDERER.md).
 ## Enhanced pilots
 
 The [Enhanced pilots setting](../SETTINGS.md) applies live to the 45 real-time character models,
-including the members of shared crews and the interviewer. It also covers the smaller detail sets
-and the 3D portraits on the race HUD. Recorded movies and flat artwork stay unchanged.
+including the members of shared crews and the interviewer. It also covers the smaller detail sets,
+the drivers seated in machines and the 3D portraits on the race HUD. Recorded movies and flat artwork stay unchanged.
 
-`rob_draw_ex` and `face_disp` bind the current costume's texture addresses for the duration of a
-pilot or portrait draw. Each row of `s_pilot_finishes` in `rob.c` maps the texture slots for one
+`rob_draw_ex`, `driver_draw` and `face_disp` bind the current costume's texture addresses for the duration of a
+character draw. Each row of `s_pilot_finishes` in `rob.c` maps the texture slots for one
 character. The full and `_3000` models share a layout. The other sets and the portraits have their
 own layouts. The active colour variant supplies the actual images. Unrecognised layouts, props
 and effect layers keep their usual GX rendering.
 
 `cx_pilot.cpp` uses the image on texture map 1 to identify each material. It transforms vertices
 with their individual bone matrices, subdivides the posed triangles and curves shared interior
-edges. Open boundaries stay straight to meet adjacent meshes. Captain Falcon's high-detail sets
-also have raised cuffs and greaves cut from the posed surface at fixed texture coordinates.
+edges. Close-up faces, hair, scales and Falcon’s helmet receive a second level of subdivision.
+Open boundaries stay straight to meet adjacent meshes. Inward bends shade the folds, with
+coincident points sharing the same crease depth across texture seams. The `_100` models used by
+seated drivers keep the original GPU skinning and triangle count.
+
+The full and `_3000` outfits have raised trim. Each entry in `s_pilot_trims` selects a costume
+image, finish, centre and half-width in texture V. Choose a panel that wraps continuously around
+the limb and check it in both model sets. The renderer clips three strips from the posed triangles,
+then raises a bevel, lip and return along the surface normals. The welt uses the active costume dye.
+Falcon has separate profiles for his gauntlets and greaves. Baba’s untextured boots use a
+dark leather diffuse colour so they pick up light even without a costume image.
 
 In `cx_material.glsl`, `cx_pilot` handles Falcon's custom panels. The other finishes use
 `cx_costume` after the original GX colour calculation, so facial animation, costume colours and
-damage flashes still come from the game. Fine surface relief fades with distance. Portraits use
+damage flashes still come from the game. An active GX light 0 steers the highlights. Local contrast
+and fine surface relief fade with distance. Portraits use
 a lighter touch to keep the faces readable at HUD size.
 
 ## Main structures

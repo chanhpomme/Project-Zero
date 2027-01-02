@@ -1283,11 +1283,23 @@ GXBool GXPortBlueFalconReady(void);
 GXBool GXPortMachineReady(int id);
 /* Borrow one costume only for the enclosed draws. NULL ends the scope. */
 #define GX_PORT_PILOT_IMAGES 40
+#define GX_PORT_PILOT_TRIMS 2
+/* Finish IDs match the raised profiles in cx_costume. */
+enum {
+    GX_TRIM_SILVER = 1, GX_TRIM_BRASS, GX_TRIM_CARBON, GX_TRIM_WELT, GX_TRIM_ICE, GX_TRIM_RUBY
+};
+typedef struct GXPortPilotTrim {
+    u8 slot, finish;
+    f32 center, half_width; /* costume texture V */
+} GXPortPilotTrim;
 typedef struct GXPortPilot {
     const void* images[GX_PORT_PILOT_IMAGES];
     const char* finishes; /* one material per image, in the order of the active costume */
     u32 count;
     GXBool portrait;
+    GXBool lowest_detail;
+    GXBool black_leather; /* opaque, lit, untextured boot material */
+    const GXPortPilotTrim* trims; /* GX_PORT_PILOT_TRIMS entries, only on the two detailed sets */
 } GXPortPilot;
 GXBool GXPortPilotsEnabled(void);
 void GXPortSetPilot(const GXPortPilot* pilot);

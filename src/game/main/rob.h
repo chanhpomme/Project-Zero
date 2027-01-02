@@ -20,6 +20,7 @@
 /* Model ids of the pilot tables of rob.c (g_pilot_file_names, ...): the 41 pilots and the extra models
  * 41..44 (the second "GOMA" / "SAN" / "GEN" figures and the interviewer). */
 #define ROB_PILOT_NUM 45
+#define ROB_PILOT_BABA 3
 #define ROB_PILOT_FALCON 6
 /* Race portraits use a separate texture layout after the five body sets. */
 #define ROB_PILOT_PORTRAIT SEL_CAR_GMA_NUM

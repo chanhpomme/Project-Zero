@@ -19,6 +19,7 @@
 #include "main/motasglist.h"
 #include "main/prog.h"
 #include "main/relocation.h"
+#include "main/rob.h"
 #include "dol/gxutil.h"
 #include "dol/avdisp.h"
 /* clang-format on */
@@ -825,6 +826,9 @@ static void driver_draw(Driver* drv, s32 scaled) {
     s32 i;
     s32 m;
 
+    /* The seated rig uses the _100 costume, even on the machine preview. */
+    GXPortPilot costume;
+    BOOL enhanced = rob_bind_costume(&costume, drv->model, SEL_CAR_GMA_NUM - 1, drv->tpl);
     mathutil_mtxA_push();
     for (i = 0; i < drv->part_num; i++) {
         part = &drv->parts[i];
@@ -862,6 +866,7 @@ static void driver_draw(Driver* drv, s32 scaled) {
         }
     }
     mathutil_mtxA_pop();
+    if (enhanced) GXPortSetPilot(NULL);
 }
 
 static void driver_pose_chest(Driver* drv, Car* car);

@@ -213,6 +213,13 @@ void main() {
     }
     v_tc[i] = tc;
   }
+  // Posed costume. Preserve the game's four texgens and light channels.
+  if (vu.counts.z == 5u) {
+    v_tc[4] = n;
+    v_tc[5] = vec3(in_t67.zw, in_t67.y);  // trim finish, bevel position, crease
+    v_tc[6] = vu.lights[3].xyz - vpos;
+    v_tc[7] = (vu.chan_ctrl[0] & 9u) == 9u ? vu.lights[0].rgb : vec3(0.0);
+  }
   // CX courses use spare texgens for their surface frame. The transpose
   // removes camera rotation without adding another matrix to the GX block.
   if (vu.counts.z == 4u && ntex <= 4u) {
