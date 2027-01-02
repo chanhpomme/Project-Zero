@@ -14,7 +14,9 @@ from pathlib import Path
 
 from cockpit_fleet import profile
 from pack import pack
+from vehicle_armor import fairings, garage_locks
 from vehicle_fittings import fittings
+from vehicle_livery import race_finish
 from vehicle_glb import Glb, cross, dot, sub, unit
 from vehicle_source import NAMES, ROOT, TITLES, machine, models, read, triangles
 
@@ -72,13 +74,13 @@ def refine(groups):
         groups[material] = out
 
 
-def shadow(glb, groups):
+def shadow(glb, assembly):
     """One local accessibility sample per welded position/normal, across UV seams."""
     vertices, faces = {}, []
-    for mat, tris in groups.items():
-        if glb.doc['materials'][mat]['alphaMode'] == 'BLEND':
-            continue
-        for tri in tris:
+    surfaces = [(groups, mat) for groups in assembly for mat in groups
+                if glb.doc['materials'][mat]['alphaMode'] != 'BLEND']
+    for groups, mat in surfaces:
+        for tri in groups[mat]:
             faces.extend(vertices.setdefault(v[:2], len(vertices)) for v in tri)
     if not vertices:
         return
@@ -93,9 +95,8 @@ def shadow(glb, groups):
         k = shade[vertices[p,n]]
         return p, n, (c[0]*k,c[1]*k,c[2]*k,c[3]), uv
 
-    for mat, tris in groups.items():
-        if glb.doc['materials'][mat]['alphaMode'] != 'BLEND':
-            groups[mat] = [tuple(map(bake, tri)) for tri in tris]
+    for groups, mat in surfaces:
+        groups[mat] = [tuple(map(bake, tri)) for tri in groups[mat]]
 
 
 def hull(glb, surfaces, finish):
@@ -134,7 +135,6 @@ def hull(glb, surfaces, finish):
         groups[mat] = [tuple(vertex(v) for v in tri) for tri in triangles(s)]
     for _ in range(2):
         refine(groups)
-    shadow(glb, groups)
     return groups
 
 
@@ -150,7 +150,7 @@ def mechanical(glb):
     }
 
 
-def turbine(glb, materials, jet, index, petals, axis):
+def turbine(glb, materials, jet, index, petals, axis, style):
     x, y, z, radius = jet[:4]
     groups = defaultdict(list)
     right = unit(cross((0,1,0),axis))
@@ -182,13 +182,41 @@ def turbine(glb, materials, jet, index, petals, axis):
                           (.25,-.02,'arc'), (.17,.01,'gun'), (.12,.02,'heat'), (0,.02,'seal')]:
         band(a, (r, depth), mat)
         a = (r, depth)
+    if style=='drum':
+        band((1.049,-.18),(1.066,-.15),'heat')
+        band((1.066,-.15),(1.066,-.01),'gun')
+        band((1.066,-.01),(1.041,.018),'lip')
+    elif style=='ring':
+        band((.658,-.03),(.609,-.03),'coil')
+        band((.609,-.03),(.579,-.052),'lip')
     for i in range(petals):
         def sector(a, b, mat, gap):
             band(a, b, mat, math.tau*(i+gap)/petals, math.tau*(i+1-gap)/petals, 3)
         sector((1.045,-.20), (1.01,.07), 'heat' if i % 3 == 0 else 'gun', .042)
         sector((1.01,.07), (.969,.11), 'lip', .042)
-        sector((.69,-.09), (.49,-.125), 'gun', .13)
-        sector((.66,-.08), (.60,-.076), 'arc', .18)
+        if style=='iris':
+            sector((.79,.04),(.755,.08),'lip',.045)
+            sector((.755,.08),(.608,.16),'gun',.066)
+            sector((.608,.16),(.573,.112),'heat',.07)
+            sector((.581,.119),(.565,.08),'coil',.12)
+        elif style=='drum':
+            sector((1.068,-.07),(1.044,.07),'gun',.19)
+            sector((1.044,.07),(.973,.126),'heat',.19)
+        elif style=='fan':
+            sector((.84,.12),(.728,.01),'heat',.20)
+        # Swept turbine vanes with a honed leading edge and a dark return.
+        pitch = math.tau/petals
+        hand = -1 if x < 0 else 1
+        for root, tip, tilt, mat in ((.04,.09,.015,'lip'),(.09,.69,.01,'gun'),(.69,.78,-.056,'seal')):
+            def vane(t, raise_by):
+                angle = hand*(i+t)*pitch
+                return (point(.714,-.052+raise_by,angle,1,-.28),
+                        point(.458,-.096+raise_by,angle+hand*pitch*(.88 if style=='fan' else .42),1,-.28))
+            u,v = vane(root,tilt)
+            p,q = vane(tip,tilt-.018)
+            groups[materials[mat]].extend(((u,v,p),(v,p,q)))
+        sector((.91,.132),(.892,.132),'seal',.15)
+        sector((.91,.135),(.892,.135),'heat' if i%2 else 'lip',.32)
     glb.mesh(f'Turbine {index+1:02d}', groups)
 
 
@@ -210,21 +238,23 @@ def trim(glb, groups, materials):
                 neighbors[a[0]].append(b[0])
                 neighbors[b[0]].append(a[0])
 
+        profile = [(-.019,-.003),(-.014,.009),(-.005,.014),(.005,.014),(.014,.009),(.019,-.003)]
+        layers = ['seal','gun','lip','gun','seal']
+
         def section(v, other, sign):
             p, n = v[:2]
             prev = next((q for q in neighbors[p] if q != other), p)
             tangent = sub(other, prev) if sign > 0 else sub(prev, other)
             side = unit(cross(tangent, n))
             return [(tuple(c+u*x+v*y for c, x, y in zip(p,side,n)), n, WHITE, (0,0))
-                    for u, v in ((-.019,-.003), (-.014,.009), (-.005,.014), (.005,.014),
-                                 (.014,.009), (.019,-.003))]
+                    for u, v in profile]
 
         for edge in edges.values():
             if not edge:
                 continue
             a, b = edge
             lo, hi = section(a, b[0], 1), section(b, a[0], -1)
-            for i, layer in enumerate(('seal','gun','lip','gun','seal')):
+            for i, layer in enumerate(layers):
                 faces[materials[layer]].extend(((lo[i],hi[i],lo[i+1]), (lo[i+1],hi[i],hi[i+1])))
     if faces:
         glb.mesh('Canopy / titanium surround and seal', faces)
@@ -334,22 +364,35 @@ def build(task):
     assembly = dict(id=mid, pivots=pivots, jets=jets)
     if key.startswith('bst'):
         assembly['axes'] = axes
-    glb = Glb(directory, converter, tmp, key, assembly)
+    glb = Glb(directory, converter, tmp, key, assembly, output)
+    spec = recipe.get('fairing')
+    if spec:
+        glb.register_panels(meshes[0][1], spec['joints'])
     for joint, (name, surfaces) in enumerate(meshes):
         groups = hull(glb, surfaces, recipe['finish'])
         glb.mesh(name, groups, joint, pivots[joint-1] if joint else None)
         if not joint:
             materials = mechanical(glb)
             trim(glb, groups, materials)
+            if 'lock' in recipe:
+                garage_locks(glb, materials, groups, recipe['lock'])
             if key.startswith(('bdy','bst')):
                 fittings(glb, materials, recipe, recipe.get('style','tank'), (148,167,186), 8)
             else:
                 cabin = profile(key)
+                # Exposed decks keep their original grip panels and small vents.
+                if spec and spec['shell'] != 'exposed':
+                    number = 0 if key == 'darks' else int(name.split('_')[0])
+                    small = spec['panel'][3] < 24
+                    materials['art'] = race_finish(glb, output, number, TITLES[mid], spec['art'], small)
+                    fairings(glb, materials, groups, spec)
+                    recipe = {k:v for k,v in recipe.items() if k != 'vent'}
                 fittings(glb, materials, recipe, cabin.style, cabin.trim, cabin.vanes)
             if 'lamps' in recipe:
                 tail_lights(glb, materials, recipe['lamps'])
             for i, jet in enumerate(jets):
-                turbine(glb, materials, jet, i, recipe['petals'], axes[i])
+                style = spec['jet'] if spec else ('drum' if jet[3]>.23 else 'fan' if jet[3]<.16 else 'iris')
+                turbine(glb, materials, jet, i, recipe['petals'], axes[i], style)
             for vent in recipe.get('vents', []):
                 louvers(glb, groups, materials, vent)
     if key in PARTS:
@@ -358,8 +401,32 @@ def build(task):
         mid -= 41
     else:
         path = output / (TITLES[mid].replace(' ', '-') + '.glb')
+    # Bake occlusion after fitting the armor and jets. Child poses are in
+    # their own local frames and must never shadow the rest of the vehicle.
+    shadow(glb, [g for _,g,joint,_ in glb.pending if not joint])
+    for _,g,joint,_ in glb.pending:
+        if joint:
+            shadow(glb, [g])
     glb.save(path)
     pack(path, output / f'{mid:02d}.cx')
+
+
+def load_recipes(path, armor=False):
+    """Keep the original paint and fittings visible on every standard build."""
+    recipes = json.loads(path.read_text())
+    for key, spec in json.loads(RECIPES.with_name('fairings.json').read_text()).items():
+        if key in recipes:
+            if not armor:
+                # Surface joints and the internals of each nozzle are independent
+                # of the raised covers, extra ducts and secondary artwork.
+                spec = dict(shell='exposed', joints=spec['joints'], jet=spec['jet'])
+            recipes[key]['fairing'] = spec
+    parts = json.loads(RECIPES.with_name('parts.json').read_text())
+    if not armor:
+        for part in parts.values():
+            part.pop('lock', None)
+    recipes.update(parts)
+    return recipes
 
 
 def main():
@@ -367,6 +434,8 @@ def main():
     parser.add_argument('--data', type=Path, default=ROOT/'build/cx/data')
     parser.add_argument('--out', type=Path, default=ROOT/'out/Machines')
     parser.add_argument('--recipes', type=Path, default=RECIPES)
+    parser.add_argument('--armor', action='store_true',
+                        help='Include optional raised fairings, secondary artwork and Garage latches')
     parser.add_argument('--jobs', type=int, default=4)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--all', action='store_true')
@@ -375,8 +444,7 @@ def main():
     group.add_argument('--list', action='store_true', help='show the machine IDs, keys and finishes')
     group.add_argument('--machine', choices=[n for n in NAMES if n != 'bfalcon'])
     args = parser.parse_args()
-    recipes = json.loads(args.recipes.read_text())
-    recipes.update(json.loads(RECIPES.with_name('parts.json').read_text()))
+    recipes = load_recipes(args.recipes, args.armor)
     if args.list:
         print('ID  Key       Machine              Finish')
         for mid, key in enumerate(NAMES):
@@ -408,6 +476,9 @@ def main():
     gx = ROOT/'src/render/gx'
     with tempfile.TemporaryDirectory() as work:
         converter = Path(work)/'surface'
+        if any(recipes[k].get('fairing', {}).get('art') for k in keys):
+            subprocess.run([os.environ.get('CXX', 'c++'), '-O3', '-std=c++20',
+                            RECIPES.with_name('vehicle_finish.cpp'), '-o', Path(work)/'finish'], check=True)
         subprocess.run([os.environ.get('CXX', 'c++'), '-O3', '-std=c++20', '-I', gx,
                         RECIPES.with_name('vehicle_surface.cpp'), gx/'texdecode.cpp', '-o', converter], check=True)
         subprocess.run([os.environ.get('CXX', 'c++'), '-O3', '-std=c++20',

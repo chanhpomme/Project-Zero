@@ -69,6 +69,12 @@ the procedure for fitting engine outlets. The 40 models share the Blue Falcon ma
 packs its own rest translations in slot 0 order. Near racers and menu views use the original pose
 functions in that order. The two distant race slots keep the original geometry and burner sprites.
 
+The [exterior recipes](../MACHINES.md#fit-armor-and-artwork) preserve the original paintwork,
+small vents and grilles. They specify the panel joints and turbine style for each model.
+Raised covers and extra markings are optional during conversion. The same rigid joint carries
+the hull and fittings. The offline build bakes their contact shadows together. The game loads
+reduced maps at startup and keeps them resident during races.
+
 Garage models use the same material path for 25 bodies, 25 cockpit modules and 25 boosters.
 The CX02 ID is 41 plus the part number. In races, `car_port_uses_cx` checks all three records
 together. The original FMI attachments position the cockpit and booster relative to the body.

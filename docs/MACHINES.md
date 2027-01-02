@@ -9,7 +9,7 @@ Run these commands at the repository root with Python 3, a C++20 compiler and a 
 ```sh
 python3 tools/fzero_cx/fleet.py --data build/cx/data --machine fsting
 cmake --build build/macos-clang --target fzgx test_gx_scene test_settings -j 10
-ctest --test-dir build/macos-clang -R '^(fzero_cx_pack|render_machines|render_machines_gl|app_settings)$' --output-on-failure
+ctest --test-dir build/macos-clang -R '^(fzero_cx_pack|fzero_cx_fleet|render_machines|render_machines_gl|app_settings)$' --output-on-failure
 ```
 
 The example writes `out/Machines/Fire-Stingray.glb` and `out/Machines/04.cx`. The hull wears **05**. The filename uses the zero-based game ID **04**. The build copies only numbered packs into `src/app/fzero-cx/machines` in the build tree. Launch the rebuilt executable to see the result. To update a local macOS app bundle, package the build again with `tools/package/make_app_macos.sh`. Public macOS releases omit these local packs.
@@ -26,6 +26,80 @@ cmake --build build/macos-clang --target fzgx test_gx_scene test_settings -j 10
 ```
 
 GLBs, CX packs, renders and Blender files are local outputs under the ignored `out/` directory. Only the generator, tests and recipes belong in version control. The original game files and `out/Blue-Falcon-Race` stay intact.
+
+### Fit armor and artwork
+
+The standard build leaves each hull exposed. Use the machine's own graphics, vents and grille
+locations. The 40 named builds use the `jet` and `joints` fields of
+[fairings.json](../tools/fzero_cx/fairings.json) alongside the machine recipe.
+Check the flame pattern on Fire Stingray, the stripes on Sonic Phantom and the camouflage
+on Green Panther. All should remain visible from a rear three-quarter view.
+
+For Black Bull, run `python3 tools/fzero_cx/fleet.py --data build/cx/data --machine bbull`.
+The output is `29.cx` for race number **30**. Black Bull uses the `exposed` shell. Keep the
+original textured shoulder panels (B02), rear engine shroud (B04) and small deck vents visible.
+Check the broad, uninterrupted black panels from a rear three-quarter view. The extra detail
+comes from the recessed joints, worn paint edges and turbine vanes.
+
+For an offline comparison with the earlier raised panels, use
+`python3 tools/fzero_cx/fleet.py --machine fsting --armor --out build/cx/armor`.
+This option also enables Garage body latches when building parts. Black Bull always keeps
+its exposed shell. Keep any optional fittings clear of moving fins, glass, signs and boost effects.
+
+| Field | How to tune it |
+| --- | --- |
+| `panel`, `duct` | Each plane uses `[x, z, y, width, length, dy/dx, dy/dz]` in cm on the positive X side. The generator mirrors the slope and raises the foot to meet the curved deck. Check both sides. |
+| `shell` | Choose `rib` for exposed rails, `dart` for an offset insert, `edge` or `arc` for different corner cuts. |
+| `art` | Pick a motif, then hex colours for base, trim and lettering. [vehicle_livery.py](../tools/fzero_cx/vehicle_livery.py) draws the name and race number on separate sides so they both read correctly. |
+| `joints` | Set a lateral rail position in cm, rake and four longitudinal stations in cm. [vehicle_panels.h](../tools/fzero_cx/vehicle_panels.h) projects the seams and fasteners into the hull texture using the original triangle positions. |
+| `jet` | Choose `drum`, `iris`, `fan` or `ring`. The engine mouth and exhaust remain aligned to `bells`. |
+
+### Paint and memory
+
+Each named build writes three hull maps to `out/Machines/Finishes/<key>/`. The hull keeps the
+original artwork and adds surface detail at 4096 pixels on the long edge. Machines with optional
+fairings write three more maps for their shared 4096 × 1024 sheet. Each set contains base colour,
+tangent-space normal and ORM
+(occlusion, roughness and metallic in the red, green and blue channels). Local contrast identifies
+recesses so uniformly dark paint stays smooth. Contact shading includes the new hardware.
+Moving parts bake separately in their own local frames.
+
+The game loads the numbered packs once. For the primary hull the race pack uses a 2048-pixel
+colour map and 1024-pixel material maps. Other paint schemes use a 1024-pixel main atlas.
+Optional fairings use 2048 × 512 or 1024 × 256 depending on the plate width. Garage parts keep
+their shared paint maps and original light gradients. A narrow bevel follows the panel edge,
+including the diagonal on triangular panels. Vulkan submits uploads
+after three machines or twelve modules so temporary staging allocations can be reused before
+the whole collection has loaded. Full-resolution master files stay outside the app.
+
+### Rebuild scratches and paint chips
+
+Start with Black Bull (`--machine bbull`) and inspect the two nose panels in profile. The broken
+silver trails should follow the panel edges. Rotate the model to check the highlights on the
+chipped paint and verify the grip texture and lamp edges are intact.
+
+[WORN_PAINT](../tools/fzero_cx/vehicle_glb.py) lists the original paint sheets that need repair.
+Only add a sheet after checking its artwork for silver lettering, lights and trim.
+[vehicle_wear.h](../tools/fzero_cx/vehicle_wear.h) finds the direction of old silver streaks,
+fills them with nearby pigment and draws individual chips and tapered scratches. The same cut
+determines colour, surface relief, roughness and metal exposure. The base livery guides all
+four colours so the damage stays in place. New seams fade back on light paint and skip sharp
+changes in the artwork. Blue Falcon keeps new wear inside its original chips. All this work
+runs during conversion.
+
+The full fleet command covers 40 named builds and 75 Garage parts. Blue Falcon has its own
+Race Edition artwork. Rebuild its hull and fins separately with libpng. On Apple Silicon with
+Homebrew, run the following commands at the repository root.
+
+```sh
+python3 tools/fzero_cx/fleet.py --data build/cx/data --all --jobs 6
+python3 tools/fzero_cx/falcon_wear.py --libpng /opt/homebrew/opt/libpng
+cmake -S . -B build/macos-clang
+cmake --build build/macos-clang --target fzgx -j 10
+```
+
+The local build prefers `out/Machines/Blue-Falcon.glb` when present. Regenerate that copy
+after editing `out/Blue-Falcon-Race/Blue-Falcon-Race.glb`. The original stays intact.
 
 ### Garage assemblies
 
@@ -91,6 +165,12 @@ Open `out/Machines/Studio/Fire-Stingray.blend` or `out/Machines/Studio/Gallery.h
 
 ## What to verify
 
+- `fzero_cx_fleet` checks that the standard build retains each machine's own fittings and keeps
+  optional covers and latches off. It also checks the optional lettering and mounts. With a
+  C++20 compiler it tests paint repair, Garage shading and seam depth using synthetic tiles.
+- Measure a 30-machine Grand Prix with `--perf-csv`. Use the race start from the session log
+  and count frames above 16.67 ms as well as the 99th percentile. Save comparison screenshots
+  in a separate run because PNG encoding stalls the game.
 - Use `FZGX_TEST_DUMP=/path/to/an/existing/folder` with the renderer tests to keep the game shader captures. When Fire Stingray is installed the tests draw every installed model in all four colours on Vulkan and OpenGL, compare paints and exercise the Stingray's dorsal fin and Groovy Taxi's scrolling roof display. Garage tests draw each part in two colours and fire the angled BST06 outlets independently.
 - Check the machine selection screen and a chase-camera race. Verify engine alignment at rest, under acceleration and during boost. In particular check Fire Stingray turning, White Cat's paired outlets and Rainbow Phoenix opening its wings.
 - Check a crowded Grand Prix with the normal graphics preset. The game retains distant GX models, original shadow masks, wrecks and the emblem editor. Cockpit selection stays independent of the exterior upgrade.

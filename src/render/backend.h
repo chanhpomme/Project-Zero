@@ -150,6 +150,9 @@ class Backend {
   virtual TexId create_texture(int width, int height, int levels) = 0;
   virtual void upload_texture(TexId id, int level, int width, int height, const uint8_t* rgba) = 0;
   virtual void destroy_texture(TexId id) = 0;
+  // Loading screens may queue a whole collection before the first present.
+  // Allow backends with staging memory to retire a batch without presenting.
+  virtual void submit_asset_uploads() {}
 
   virtual void draw(const DrawCall& dc) = 0;
 

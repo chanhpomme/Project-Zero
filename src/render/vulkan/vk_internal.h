@@ -118,6 +118,9 @@ class VulkanBackend final : public Backend {
   TexId create_texture(int width, int height, int levels) override;
   void upload_texture(TexId id, int level, int width, int height, const uint8_t* rgba) override;
   void destroy_texture(TexId id) override;
+  void submit_asset_uploads() override {
+    if (fr().up_open) end_frame(false);
+  }
 
   void draw(const DrawCall& dc) override;
 #ifdef __APPLE__

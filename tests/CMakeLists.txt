@@ -716,6 +716,7 @@ endif()
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_FOUND)
   add_test(NAME fzero_cx_pack COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tools/fzero_cx/test_pack.py)
+  add_test(NAME fzero_cx_fleet COMMAND ${Python3_EXECUTABLE} -B ${PROJECT_SOURCE_DIR}/tools/fzero_cx/test_fleet.py)
   add_test(NAME parity_layout_lint
            COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/test/state_log.py lint --all)
   set_tests_properties(parity_layout_lint PROPERTIES ENVIRONMENT "FZGX_CLANG=${CMAKE_C_COMPILER}")

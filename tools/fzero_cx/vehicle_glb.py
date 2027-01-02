@@ -7,7 +7,23 @@ import subprocess
 import zlib
 from pathlib import Path
 
-from vehicle_source import read
+from vehicle_source import read, triangles
+
+# Body sheets with painted-on edge damage. Explicit selection keeps sign
+# graphics, paint stripes, cockpit instruments and lamp sheets intact.
+WORN_PAINT = {
+    'rgaze': (0, 1), 'wcat': (0, 1), 'gfox': (0,), 'itiger': (1,),
+    'fsting': (0, 1), 'wgoose': (0, 1, 2, 3, 4), 'dclaw': (0, 1, 2),
+    'gstar': (0, 1), 'lwy': (0, 1, 2), 'mwolf': (0,), 'spira': (0, 1),
+    'danc': (0, 1, 2), 'arobin': (0, 1, 2), 'bfang': (0, 1),
+    'sphan': (0, 1, 2), 'gpan': (0, 1, 2), 'hspeed': (1, 2, 3, 4),
+    'sang': (0, 1, 2), 'kmete': (0, 1), 'qmete': (0, 1, 2),
+    'tnori': (0,), 'nthun': (0, 1, 2), 'wboar': (0, 1), 'hhawk': (0, 1),
+    'wwasp': (0, 1), 'mty': (0, 1), 'mhurr': (0, 1), 'cbear': (0, 1, 2),
+    'bbull': (0, 1), 'darks': (0, 1, 2), 'scarp': (0, 1, 3), 'pinks': (0,),
+    # Fat Shark, Magic Seagull, Silver Rat, Spark Moon, Bunny Flash, Groovy
+    # Taxi, Rolling Turtle and Rainbow Phoenix get only fresh edge wear.
+}
 
 
 def png(width, height, rgba):
@@ -16,7 +32,7 @@ def png(width, height, rgba):
 
     header = struct.pack('>2I5B', width, height, 8, 6, 0, 0, 0)
     rows = b''.join(b'\0' + rgba[i:i+4*width] for i in range(0, len(rgba), 4*width))
-    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(rows, 5)) + chunk(b'IEND', b'')
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(rows, 1 if max(width,height) == 4096 else 5)) + chunk(b'IEND', b'')
 
 
 def unit(v, fallback=(0, 1, 0)):
@@ -77,7 +93,9 @@ def indexed(triangles):
 
 
 class Glb:
-    def __init__(self, directory, converter, tmp, key, machine):
+    def __init__(self, directory, converter, tmp, key, machine, output):
+        self.finish_dir = output / "Finishes" / key
+        self.pending = []
         self.directory, self.converter, self.tmp, self.key = directory, converter, tmp, key
         self.doc = dict(asset=dict(version='2.0', generator='Project Zero / race machines'),
                         scene=0, scenes=[dict(nodes=[])], extras=dict(cxMachine=machine),
@@ -116,6 +134,22 @@ class Glb:
                 entry.update(min=list(map(min, zip(*values))), max=list(map(max, zip(*values))))
         return self.add('accessors', dict(entry, count=len(values), bufferView=self.view(data)))
 
+    def register_panels(self, surfaces, joints):
+        # UV and model position come from the same corner. Repeated tiles
+        # and FX stages cannot receive unique physical panel joints.
+        self.chart = Path(self.tmp) / (self.key+'.joints')
+        primary = 'B%02d' % self.areas.index(max(self.areas))
+        with self.chart.open('w') as stream:
+            print(*joints, file=stream)
+            for surface in surfaces:
+                if surface['trans'] or surface['image'] != primary or surface['marquee']:
+                    continue
+                for tri in triangles(surface):
+                    if any(not -.01 <= u <= 1.01 for v in tri for u in v[3]):
+                        continue
+                    for point, _, _, uv in tri:
+                        print(*(x*100 for x in point), *uv[:2], file=stream)
+
     def maps(self, key):
         if key in self.images:
             return self.images[key]
@@ -126,17 +160,50 @@ class Glb:
                      for suffix in ('', '_cv1', '_cv2', '_cv3')]
         # Bodywork is split between atlases. B00 can be a small instrument sheet.
         relief = self.has_relief(key)
+        worn = local and tid in WORN_PAINT.get(self.key, ())
+        primary = local and relief and tid == self.areas.index(max(self.areas))
+        wear = []
+        if worn or primary or (self.module and relief):
+            # Garage light maps are shared across all 75 parts.
+            seed = 0 if self.module else self.doc['extras']['cxMachine']['id'] + 1
+            wear = ['--wear', str(seed*256 + tid), files[0] if worn else '-']
         raw = Path(self.tmp) / (self.key + '.rgba')
         colors, detail = [], []
         for i, file in enumerate(files):
             w, h = read(file.read_bytes(), 12 + tid*16, 'HH')
+            if primary and i == 0:
+                # The master and race textures share the same chart. Use a
+                # 2K pigment mip and 1K material mips on the car in motion.
+                factor=4096//max(w,h)
+                master=raw.with_suffix('.hull')
+                subprocess.run([self.converter,file,str(tid),str(factor),'1',raw,self.chart,master,*wear],check=True)
+                self.finish_dir.mkdir(parents=True,exist_ok=True)
+                with master.open('rb') as hires, raw.open('rb') as packed:
+                    for j, channel in enumerate(('BaseColor','Normal','ORM')):
+                        width,height=w*factor,h*factor
+                        image=hires.read(width*height*4)
+                        if len(image)!=width*height*4:
+                            raise ValueError(f'{self.key}: truncated {channel}')
+                        (self.finish_dir/f'Hull-{channel}.png').write_bytes(png(width,height,image))
+                        step=4 if j else 2
+                        width,height=width//step,height//step
+                        mip=packed.read(width*height*4)
+                        if len(mip)!=width*height*4:
+                            raise ValueError(f'{self.key}: truncated race mip')
+                        (detail if j else colors).append(png(width,height,mip))
+                master.unlink()
+                continue
+            chart = []
             scale = 1
             if relief and not local:
                 scale = 4
-            elif relief and tid == self.areas.index(max(self.areas)) and max(w, h) <= 512:
+            elif primary:
+                scale = 1024//max(w,h)
+                chart = [self.chart]
+            elif worn:
                 scale = 2
             emboss = relief and i == 0
-            subprocess.run([self.converter, file, str(tid), str(scale), '2' if emboss and not local else str(int(emboss)), raw], check=True)
+            subprocess.run([self.converter, file, str(tid), str(scale), '2' if emboss and not local else str(int(emboss)), raw, *chart, *wear], check=True)
             data = raw.read_bytes()
             stride = 4*w*h*scale*scale
             encoded = [png(w*scale, h*scale, data[p:p+stride]) for p in range(0, len(data), stride)]
@@ -178,6 +245,9 @@ class Glb:
         return self.add('materials', mat)
 
     def mesh(self, name, groups, joint=0, pivot=None):
+        self.pending.append((name, groups, joint, pivot))
+
+    def encode_mesh(self, name, groups, joint, pivot):
         primitives = []
         for material, tris in groups.items():
             arrays, indices = indexed(tris)
@@ -192,6 +262,8 @@ class Glb:
         self.doc['scenes'][0]['nodes'].append(self.add('nodes', node))
 
     def save(self, path):
+        for args in self.pending:
+            self.encode_mesh(*args)
         self.doc['buffers'] = [dict(byteLength=len(self.buf))]
         doc = json.dumps(self.doc, separators=(',', ':'), allow_nan=False).encode()
         doc += b' '*(-len(doc) % 4)

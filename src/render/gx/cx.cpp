@@ -283,7 +283,9 @@ bool read_model(Backend& be, std::ifstream& in, Model& model, const char* name, 
     }
     model.halos[i] = halo;
   }
-  size_t pixels_left = (machine >= 0 ? 8 : 32) * 1024 * 1024;
+  // Named hulls include the 2K race mip and independent fairing maps.
+  // Keep the tighter bound on the 75 Garage modules and cockpit shells.
+  size_t pixels_left = (machine < 0 ? 32 : model.assembly && !model.garage ? 16 : 8) * 1024 * 1024;
   for (uint32_t i = 0; i < ni; ++i) {
     TexId tex = load_image(be, in, pixels_left, 0, model.garage);
     if (!tex) return false;
@@ -524,7 +526,12 @@ static int load_collection(Model (&models)[N], const std::filesystem::path& dire
     if (!base && i == 6) continue;  // Blue Falcon has its own CX01 race edition.
     char file[16];
     std::snprintf(file, sizeof file, "%02d.cx", i);
-    if (ensure_model(models[i], directory / file, cabin ? "cockpit shell" : file, base + i, cabin)) ++count;
+    const bool loading = !models[i].loaded();
+    if (!ensure_model(models[i], directory / file, cabin ? "cockpit shell" : file, base + i, cabin)) continue;
+    ++count;
+    // At startup a single upload command buffer would keep an extra copy
+    // of the entire fleet. Recycle staging buffers as the next cars decode.
+    if (loading && !cabin && count % (base ? 12 : 3) == 0) gx::backend()->submit_asset_uploads();
   }
   return count;
 }

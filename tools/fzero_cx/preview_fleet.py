@@ -138,7 +138,7 @@ def main():
     for i, title in enumerate(TITLES):
         name = title.replace(' ', '-')
         path = args.dir/(name + '.glb')
-        if i == 6:
+        if i == 6 and not path.exists():
             path = args.dir.parent/'Blue-Falcon-Race/Blue-Falcon-Race.glb'
         if path.exists():
             card(name, f'{i:02}  /  {title}', [(path, (0,0,0), None)])
