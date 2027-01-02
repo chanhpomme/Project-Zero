@@ -101,6 +101,7 @@ struct State {
   // ---- textures
   TexObj texmap[8] = {};
   bool texmap_loaded[8] = {};
+  const void* const* falcon_images = nullptr;
   TlutSlot tlut[20];
   uint64_t tex_epoch = 1;  // bumps on GXInvalidateTexAll
 
@@ -206,6 +207,7 @@ struct StaticMesh {
   void upload(Backend& be);
 };
 void refine_boulder(Backend& be, DrawCall& dc);
+bool draw_falcon_pilot(Backend& be, DrawCall& dc);
 void release_canyon(Backend* be);
 void release_story_bomb(Backend* be);
 TexId weather_map();

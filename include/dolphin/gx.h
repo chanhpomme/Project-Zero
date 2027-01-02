@@ -1280,6 +1280,9 @@ GXBool GXPortCopyToMemory(void* dest, u32 size);
 
 /* The optional F-ZERO CX machine. The body uses GX_PNMTX0, the wheel uses the game's local part matrix. */
 GXBool GXPortBlueFalconReady(void);
+/* Borrow the high-detail pilot's costume images for the enclosed draws. NULL ends the scope. */
+#define GX_PORT_FALCON_IMAGES 34
+void GXPortFalconPilot(const void* const* images);
 GXBool GXPortBlueFalconUsesExhaust(GXBool boosting);
 typedef struct GXPortReactor {
     f32 power, boost, fade;

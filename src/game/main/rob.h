@@ -20,6 +20,7 @@
 /* Model ids of the pilot tables of rob.c (g_pilot_file_names, ...): the 41 pilots and the extra models
  * 41..44 (the second "GOMA" / "SAN" / "GEN" figures and the interviewer). */
 #define ROB_PILOT_NUM 45
+#define ROB_PILOT_FALCON 6
 #define ROB_PILOT_GUSTER 16   /* swaps his helmet / hair models during the interview motion "INT_14" */
 #define ROB_PILOT_ARROW 19    /* no owl prop with the "_1000" model set on the 4-player set-up screen (rob 0x95950) */
 #define ROB_PILOT_SHIO 21     /* SEL_MACHINE_VARIANT_A (extra model 41): a pilot of several figures */

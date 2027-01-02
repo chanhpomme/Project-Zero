@@ -1466,7 +1466,7 @@ void SettingsUi::page_fzero_cx() {
   ImGui::Checkbox("Blue Falcon 2026", &app_.blue_falcon_2026);
   tag("fzero_cx.blue_falcon_2026");
   restart_note("fzero_cx", "blue_falcon_2026");
-  hint("Detailed bodywork, race-worn paint and reactor lights that respond to thrust.");
+  hint("Detailed bodywork, reactive exhaust and an upgraded Captain Falcon model in the menus.");
   if (!blue_falcon_available_) {
     ImGui::PushStyleColor(ImGuiCol_Text, kWarn);
     ImGui::TextWrapped("The game will use the original Blue Falcon until fzero-cx/blue-falcon.cx is installed.");
@@ -1483,7 +1483,7 @@ void SettingsUi::page_fzero_cx() {
   };
   if (columns) draw_preview();
   ImGui::Spacing();
-  hint(app_.blue_falcon_2026 ? "Uncheck Blue Falcon 2026 to restore the original GX model and exhaust."
+  hint(app_.blue_falcon_2026 ? "Uncheck Blue Falcon 2026 to restore the original machine, exhaust and pilot."
                              : "Enable Blue Falcon 2026 to adjust its appearance.");
 
   const Settings before = app_;

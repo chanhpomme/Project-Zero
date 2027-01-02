@@ -3296,6 +3296,20 @@ void rob_draw_ex(SelCar* car, s32 clip) {
     }
     mtx_ptrs = avdisp_get_mtx_ptrs();
     gma = car->gmas[car->gma_index];
+    /* Both high-detail sets share the same costume layout. Bind the active palette's actual images so
+       the skinned parts and the separately animated accessories keep their materials in every pose. */
+    const void* costume[GX_PORT_FALCON_IMAGES];
+    BOOL falcon = FALSE;
+    if (car->model == ROB_PILOT_FALCON && car->gma_index <= 1 && GXPortBlueFalconReady()) {
+        const Tpl* tpl = car->tpls[car->gma_index][car->color];
+        if (tpl != NULL && tpl->count == GX_PORT_FALCON_IMAGES) {
+            for (i = 0; i < GX_PORT_FALCON_IMAGES; ++i) {
+                costume[i] = avload_tpl_get_tex_data(tpl->file, i);
+            }
+            falcon = TRUE;
+            GXPortFalconPilot(costume);
+        }
+    }
     for (i = 0; i < car->part_counts[car->gma_index]; i++) {
         part = &car->parts[car->gma_index][i];
 
@@ -3463,6 +3477,9 @@ void rob_draw_ex(SelCar* car, s32 clip) {
         accessory_draw_visible(car);
     } else {
         accessory_draw(car);
+    }
+    if (falcon) {
+        GXPortFalconPilot(NULL);
     }
 
     /* GUSTER: his headgear changes during the interview motion "INT_14" */

@@ -27,6 +27,22 @@ pilots: [menus](menus.md); the GX calls: [RENDERER](../RENDERER.md).
 - **HUD faces** (main/face.c): the pilot faces next to the first six placings in the race HUD, in the races that show
   them (see below).
 
+## Captain Falcon with Blue Falcon 2026
+
+The [Blue Falcon 2026 setting](../SETTINGS.md) also upgrades Captain Falcon on Machine Settings and
+other screens that draw his high-detail model. The full and `_3000` sets share the costume layout.
+The smaller multiplayer models, race HUD portraits and recorded movies keep their original appearance.
+
+`rob_draw_ex` passes the active costume's texture addresses to GX for the duration of the pilot and
+accessory draws. `cx_pilot.cpp` uses the image on texture map 1 to identify each material. It transforms
+vertices with their individual bone matrices, subdivides the posed triangles, and curves the shared
+interior edges. Open boundaries stay straight to meet adjacent meshes. The bevels on the cuffs and
+greaves follow strips cut from the posed surface at fixed texture coordinates.
+
+`cx_pilot` in `cx_material.glsl` uses the selected costume's textures for the suit, crest and armor.
+The game continues to animate the eyes, mouth, hands and collar. Turning off Blue Falcon 2026 and
+restarting restores the original pilot and machine together.
+
 ## Main structures
 
 - `GmaModel`, `GmaMesh` (dol/avload.h): a model and its meshes; `AvdispTevState` (avdisp_mat.h): the TEV and texture

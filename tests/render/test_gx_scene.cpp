@@ -434,6 +434,53 @@ void run_reflection_scene() {
   ortho_2d();
 }
 
+// The pilot borrows one costume for a group of batches. A prop, a
+// subsequent pilot and inactive TEV registers must not change its shading.
+void run_pilot_scene() {
+  ortho_2d();
+  color_only_tev();
+  vtx_pos_clr_tex(true);
+  GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
+  GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
+  GXTexObj surface;
+  GXInitTexObj(&surface, g_rgba8, 4, 4, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+  textured_tev(&surface);
+  GXLoadTexObj(&surface, GX_TEXMAP1);
+  GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP1, GX_COLOR0A0);
+  GXSetChanMatColor(GX_COLOR0A0, {255, 255, 255, 255});
+  const void* images[GX_PORT_FALCON_IMAGES] = {};
+  auto draw = [&](const char* name, bool enabled) {
+    begin_scene(name);
+    if (enabled) GXPortFalconPilot(images);
+    GXBegin(GX_QUADS, GX_VTXFMT0, 4);
+    for (int i = 0; i < 4; ++i) {
+      bool right = i == 1 || i == 2, bottom = i >= 2;
+      GXPosition3f32(right ? 448 : 192, bottom ? 368 : 112, -0.5f);
+      GXNormal3f32(0, 0, 1);
+      GXColor4u8(255, 255, 255, 255);
+      GXTexCoord2f32(right, bottom);
+    }
+    GXEnd();
+    if (enabled) GXPortFalconPilot(nullptr);
+    finish_frame();
+  };
+  draw("pilot_original", false);
+  const auto original = g_img;
+  images[1] = g_i8;
+  draw("pilot_other_image", true);
+  check(g_img == original, "unrelated pilot images retain GX shading");
+  images[1] = g_rgba8;
+  draw("pilot_cuff", true);
+  const auto cuff = g_img;
+  check(cuff != original, "the bound gauntlet receives the costume material");
+  GXSetTevColor(GX_TEVREG0, {255, 255, 255, 255});
+  GXSetTevColor(GX_TEVREG1, {0, 0, 0, 0});
+  draw("pilot_cuff_pose", true);
+  check(g_img == cuff, "unused registers cannot turn the posed model white");
+  draw("pilot_restored", false);
+  check(g_img == original, "ending the pilot restores the original material");
+}
+
 void run_destruction_scene() {
   render::set_twist_road(true);
   ortho_2d();
@@ -1709,6 +1756,7 @@ int main(int argc, char** argv) {
     run_scenes();
     run_reflection_scene();
     run_canyon_join_scene();
+    run_pilot_scene();
     run_destruction_scene();
   }
   if (opengl && !post) run_other_thread_scene();

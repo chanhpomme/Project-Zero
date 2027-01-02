@@ -595,7 +595,7 @@ void flush() {
       g.texmap[GX_TEXMAP1].twist_material == GX_PORT_CIRCUIT_BOULDER && (dc.pu->stage[1][2] >> 25) == 38 &&
       rs.topology == Topology::Triangles && rs.z_update)
     refine_boulder(*be, dc);
-  submit_draw(be, dc);
+  if (!g.falcon_images || !draw_falcon_pilot(*be, dc)) submit_draw(be, dc);
   b.verts.clear();
   b.idx.clear();
   if (interp::g_pacing_hook) interp::g_pacing_hook();  // frame pacing: a present may be due (render.h)

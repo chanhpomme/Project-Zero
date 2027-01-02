@@ -682,7 +682,199 @@ ivec4 cx_blast() {
   return ivec4(round(clamp(c,0.0,1.0) * 255.0));
 }
 
+// Captain Falcon. Slot numbers follow the high-detail costume TPL. The
+// active costume supplies the colours, sculpted shadows and insignia.
+float pilot_line(float d, float halfWidth) {
+  float aa = max(0.0001, 0.55 * fwidth(d));
+  return 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, abs(d));
+}
+
+ivec4 cx_pilot() {
+  int slot = pu.regs[0].x;
+  vec2 uv = v_tc[0].xy;
+  vec3 c = texture(tex[1], uv).rgb;
+  vec3 v = normalize(v_tc[4]);
+  vec3 n = v_tc[1] * inversesqrt(max(1e-12, dot(v_tc[1], v_tc[1])));
+  if (dot(n, v) < 0.0) n = -n;
+  vec3 face = cross(dFdx(v_tc[4]), dFdy(v_tc[4]));
+  face *= inversesqrt(max(dot(face, face), 1e-24));
+  if (dot(face, n) < 0.0) face = -face;
+
+  bool suit = slot == 0 || slot == 5 || slot == 6 || slot == 26;
+  bool helmet = slot == 20 || slot == 21;
+  bool gold = slot == 1 || slot == 7 || slot == 23 || slot == 25 || slot == 29;
+  float hard = 0.0;
+  float sheen = 0.06;
+  float relief = 0.0;
+  float accent = 0.0;
+  vec3 specColor = vec3(1.0);
+  // Fade fine detail before the weave goes subpixel, including at the silhouette.
+  vec2 thread = vec2(uv.x + uv.y, uv.x - uv.y) * 32.0;
+  vec2 attenuation = 1.0 - smoothstep(vec2(0.16), vec2(0.5), fwidth(thread));
+  float weave = dot(cos(6.283185 * thread), attenuation) * 0.5;
+  float y = dot(c, vec3(0.27, 0.60, 0.13));
+  if (suit) {
+    // Stretch panels with inset seams following the atlas of each limb.
+    float d = 2.0;
+    if (slot == 5) {
+      float chest = abs(fract(uv.x * 2.0) - 0.5);
+      d = chest - 0.34 + 0.135 * smoothstep(0.39, 0.72, uv.y);
+    } else if (slot == 26) {
+      d = uv.x - 0.43 + 0.06 * smoothstep(0.48, 0.70, uv.y);
+    } else if (slot == 0) {
+      d = uv.y - 0.51 + 0.055 * cos(uv.x * 6.283185);
+    }
+    float fade = slot == 26 ? smoothstep(0.38, 0.49, uv.y) : 1.0;
+    float panel = smoothstep(0.0, 0.025, d) * fade;
+    float ribs = pilot_line(fract(uv.y * 24.0 - 4.0 * uv.x) - 0.5, 0.17) * panel;
+    ribs *= 1.0 - smoothstep(0.02, 0.16, d);
+    float seam = pilot_line(d, 0.012) * fade;
+    float cord = pilot_line(d + 0.016, 0.005) * fade;
+    float edge = slot == 0 ? 0.64 : 0.39;
+    c = c * vec3(1.04, 1.31, 1.13) + 0.035 * vec3(0.48, 0.85, 1.0);
+    c *= (1.0 - 0.30 * panel - 0.21 * ribs - 0.50 * seam + 0.053 * weave);
+    c += vec3(0.28, 0.55, 0.88) * (cord * edge);
+    sheen = 0.16 - 0.065 * panel;
+    hard = 0.15;
+    specColor = vec3(0.55, 0.77, 1.0);
+    relief = y * 0.65 + 0.042 * cord - 0.063 * seam - 0.022 * ribs;
+  } else if (gold || helmet) {
+    float plate = helmet ? smoothstep(0.10, 0.29, c.g - 0.32 * c.r) : 1.0;
+    vec3 metal = c * vec3(1.17, 1.05, 0.80) + vec3(0.04, 0.018, 0.008);
+    if (slot == 29) metal *= 0.73;
+    if (slot == 1) metal *= vec3(1.0, 1.14, 0.97);
+    vec3 lacquer = c * vec3(1.28, 0.64, 0.72);
+    c = mix(lacquer, metal, plate);
+    specColor = mix(vec3(1.0, 0.85, 0.86), vec3(1.0, 0.83, 0.54), plate);
+    hard = 0.90;
+    sheen = mix(0.49, 0.66, plate);
+    relief = y * mix(0.2, 1.12, plate);
+    if (slot == 23) {
+      // Machined recess around the helmet earpiece.
+      float radius = length(uv - 0.5);
+      float ring = pilot_line(radius - 0.295, 0.040);
+      c *= 1.0 - 0.62 * ring - 0.20 * smoothstep(0.30, 0.46, radius);
+      relief -= 0.25 * ring;
+    }
+    if (slot == 1 || slot == 25) {
+      // Chased channels between raised cuffs and greave rims.
+      float x = abs(uv.x - 0.5);
+      float d = slot == 1 ? x - 0.13 - 0.21 * (uv.y - 0.35) : x - 0.105;
+      float within = slot == 1 ? step(0.18, uv.y) * step(uv.y, 0.68) : step(0.57, uv.y) * step(uv.y, 0.90);
+      float groove = pilot_line(d, 0.010) * within;
+      float recess = smoothstep(0.0, 0.02, d) * within;
+      float etch = pilot_line(d + 0.018, 0.005) * within;
+      c *= 1.0 - 0.71 * groove - 0.35 * recess;
+      c += etch * vec3(0.31, 0.18, 0.08);
+      if (slot == 1) {
+        float rib = pilot_line(fract(uv.y * 19.0 - x * 3.0) - 0.5, 0.14);
+        c *= 1.0 - 0.20 * rib * recess;
+      }
+      relief -= groove * 0.105;
+      float piping = v_tc[0].z;
+      if (piping > 0.5) {
+        bool bevel = abs(piping - 2.0) > 0.4;
+        if (bevel) n = normalize(mix(n, face, 0.78));
+        c = bevel ? vec3(0.52, 0.26, 0.07) : vec3(0.97, 0.71, 0.30);
+      }
+    }
+  } else if (slot == 2 || slot == 3 || slot == 15) {
+    // Ceramic shell, dark lining, holster and steel buckle.
+    float silver = smoothstep(0.32, 0.58, y);
+    c *= slot == 15 ? vec3(0.92, 0.93, 1.04) : vec3(0.74, 0.80, 0.90);
+    hard = 0.58 + 0.27 * silver;
+    sheen = 0.11 + 0.29 * silver;
+    if (slot == 2) {
+      // Recessed rim and overlapping flight-feather inlays on the pauldron.
+      float border = uv.y - 0.84 + 0.085 * abs(uv.x - 0.56);
+      float inset = smoothstep(-0.02, 0.0, border);
+      float trim = pilot_line(border, 0.014);
+      c *= 1.0 - 0.69 * inset;
+      c += vec3(0.85, 0.47, 0.09) * trim;
+      vec2 p = vec2(uv.x - 0.55, uv.y - 0.54);
+      float wings = 0.0;
+      for (int i = 0; i < 3; ++i) {
+        float a = float(i);
+        float tip = abs(p.x + 0.027 * a) / (0.25 - 0.048 * a);
+        float f = p.y - p.x * 0.35 + p.x * p.x * 0.43 + 0.087 - a * 0.08;
+        wings += (1.0 - smoothstep(0.015, 0.035, abs(f) + 0.016 * tip)) * (1.0 - smoothstep(0.88, 1.0, tip));
+      }
+      accent = max(wings, trim);
+      c = mix(c, vec3(0.09, 0.19, 0.42), wings);
+    } else if (slot == 15 && uv.x >= 0.75 && uv.y < 0.5) {
+      // Two mirrored halves of the metal belt clasp.
+      vec2 p = (uv - vec2(0.874, 0.374)) * 8.6;
+      p.x = abs(p.x);
+      float radius = length(p);
+      float bezel = pilot_line(radius - 0.83, 0.10);
+      float wing = pilot_line(p.y + 0.83 * p.x - 0.20, 0.145) * (1.0 - smoothstep(0.47, 0.63, p.x));
+      c = mix(vec3(0.035, 0.055, 0.12), c, smoothstep(0.60, 0.74, radius));
+      c += vec3(0.22, 0.24, 0.29) * bezel + vec3(0.96, 0.65, 0.16) * wing;
+      accent = bezel + wing;
+      sheen *= 0.27 + 0.73 * smoothstep(0.52, 0.8, radius);
+    }
+    relief = y * 0.50 + accent * 0.13;
+  } else if (slot >= 17 && slot <= 19) {
+    c *= vec3(0.99, 0.90, 0.66) * (1.0 + 0.05 * weave);
+    specColor = vec3(1.0, 0.84, 0.52);
+    sheen = slot == 17 ? 0.23 : 0.64;
+    hard = slot == 17 ? 0.35 : 0.81;
+    relief = y;
+    if (slot == 19) {
+      float channel = pilot_line(abs(uv.x - 0.5) + 0.24 * uv.y - 0.35, 0.035);
+      c *= 1.0 - 0.46 * channel;
+      relief -= 0.17 * channel;
+    }
+  } else if (slot == 28 || slot == 9 || slot == 8) {
+    c *= vec3(1.10, 0.98, 0.72) * (1.0 + 0.055 * weave);
+    relief = y * 0.6;
+  } else if (slot == 24 || slot == 27) {
+    c *= vec3(1.09, 1.02, 0.98);
+    specColor = vec3(1.0, 0.72, 0.48);
+    relief = y * 0.48;
+  }
+
+  // Screen-space surface gradient of the animated atlas. Scale derivatives
+  // with the projected texel footprint, so highlights stay on the embossing.
+  vec3 dx = -dFdx(v_tc[4]), dy = -dFdy(v_tc[4]);
+  vec3 sx = cross(dy, n), sy = cross(n, dx);
+  float det = dot(dx, sx);
+  vec3 grad = sx * dFdx(relief) + sy * dFdy(relief);
+  float footprint = max(0.001, length(fwidth(uv)));
+  float strength = min(2.2, 0.043 / footprint);
+  vec3 bump = grad * (strength * sign(det) / max(length(dx) + length(dy), 1e-8));
+  if (dot(n, n) < 0.5) n = v;
+  n = normalize(n - bump / max(1.0, length(bump) * 2.2));
+
+  // Broad key, cool rear strip and a warm bounce below the helmet.
+  float facing = max(dot(n, v), 0.0);
+  float rim = pow(max(1.0 - facing, 0.0), 2.6);
+  vec3 r = reflect(-v, n);
+  vec3 key = normalize(vec3(-0.54, 0.82, 0.64));
+  float light = max(dot(n, key), 0.0);
+  float kick = max(dot(n, normalize(vec3(0.93, 0.45, -0.37))), 0.0);
+  vec3 fill = mix(vec3(0.36, 0.29, 0.34), vec3(0.62, 0.69, 0.89), 0.5 + 0.5 * n.y);
+  vec3 col = c * (fill + light * vec3(0.65, 0.61, 0.56) + kick * vec3(0.25, 0.42, 0.72));
+  float lobe = pow(max(dot(key, r), 0.0), mix(4.0, 56.0, hard * hard));
+  float strips = pilot_line(r.y - 0.32 + r.x * 0.14, 0.077) * abs(r.x);
+  float panel = pilot_line(r.x + 0.33 * r.z + 0.28, 0.16) * max(r.y, 0.0);
+  col += sheen * specColor * (lobe + hard * (0.54 * strips + 0.68 * panel + 0.14 * smoothstep(0.02, 0.55, r.y)));
+  col += vec3(0.29, 0.64, 1.0) * (0.49 * kick * kick * kick + rim * (0.23 + 0.26 * n.x));
+  col += vec3(1.0, 0.61, 0.24) * (0.34 * rim * max(-n.x, 0.0));
+  if (slot == 12) {
+    // The lens uses the second texcoord set. Keep the separately posed eyes.
+    col = mix(vec3(0.012, 0.019, 0.05), vec3(0.09, 0.23, 0.43), 1.0 - v_tc[5].x);
+    float glint = pilot_line(r.x + 0.29 * r.y + 0.54, 0.049);
+    col += vec3(0.48, 0.78, 1.0) * (0.34 * strips + 0.35 * rim + 0.29 * lobe + 0.45 * glint);
+  }
+  if (slot == 11) col = c * vec3(0.89, 1.0, 1.13);
+  vec3 over = max(vec3(0.0), col - 0.84);
+  col += over / (1.0 + 6.25 * over) - over;
+  return ivec4(round(clamp(vec4(col, pu.efb.w), 0.0, 1.0) * 255.0));
+}
+
 ivec4 cx_material(uint flags) {
+  if ((flags & 1024u) != 0u) return cx_pilot();
   if ((flags & 512u) != 0u) return cx_blast();
   if ((flags & 128u) != 0u) {
     vec4 ink = v_c0;
